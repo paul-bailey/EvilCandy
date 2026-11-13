@@ -30,6 +30,11 @@
 #include <stdlib.h> /*< XXX for qsort only, will be made manua later */
 #include <string.h>
 
+/*
+ * FIXME: See where err_clear() is used around var_matches() call.
+ * I need to find a good way to propagate these errors.
+ */
+
 #define V2ARR(v_)       ((struct arrayvar_t *)(v_))
 #define V2SQ(v_)        ((struct seqvar_t *)(v_))
 
@@ -466,7 +471,10 @@ array_hasitem(Object *array, Object *item)
         data = array_get_data(array);
 
         for (i = 0; i < n; i++) {
-                if (var_matches(data[i], item))
+                bool matches;
+                if (var_matches(data[i], item, &matches) == RES_ERROR)
+                        err_clear();
+                else if (matches)
                         return true;
         }
         return false;
@@ -556,9 +564,13 @@ array_indexof_(Object *arr, Object *item,
                 if (stop > n)
                         stop = n;
                 for (i = start; i < stop; i++) {
+                        bool matches;
                         if (strict && item->v_type != data[i]->v_type)
                                 continue;
-                        if (var_matches(item, data[i]))
+
+                        if (var_matches(item, data[i], &matches) == RES_ERROR)
+                                err_clear();
+                        else if (matches)
                                 return i;
                 }
                 return (ssize_t)-1;
@@ -568,9 +580,12 @@ array_indexof_(Object *arr, Object *item,
                 if (stop < 0)
                         stop = -1;
                 for (i = start; i > stop; i--) {
+                        bool matches;
                         if (strict && item->v_type != data[i]->v_type)
                                 continue;
-                        if (var_matches(item, data[i]))
+                        if (var_matches(item, data[i], &matches) == RES_ERROR)
+                                err_clear();
+                        else if (matches)
                                 return i;
                 }
                 return (ssize_t)-1;
@@ -717,7 +732,15 @@ array_cmpeq(Object *a, Object *b, bool *result)
         recursion++;
 
         for (i = 0; i < n; i++) {
-                if (!var_matches(aitems[i], bitems[i])) {
+                bool matches;
+                enum result_t res;
+
+                res = var_matches(aitems[i], bitems[i], &matches);
+                if (res == RES_ERROR) {
+                        recursion--;
+                        return RES_ERROR;
+                }
+                if (!matches) {
                         *result = false;
                         break;
                 }
@@ -886,7 +909,14 @@ do_array_remove(Frame *fr)
         data = array_get_data(self);
         n = seqvar_size(self);
         for (i = 0; i < n; i++) {
-                if (var_matches(data[i], arg)) {
+                bool matches;
+                enum result_t res;
+
+                res = var_matches(data[i], arg, &matches);
+                if (res == RES_ERROR)
+                        return ErrorVar;
+
+                if (matches) {
                         if (array_delete_chunk(self, i, 1) != RES_OK) {
                                 bug_on(!err_occurred());
                                 return ErrorVar;
@@ -1011,7 +1041,10 @@ do_array_count(Frame *fr)
         data = array_get_data(self);
         count = 0;
         for (i = 0; i < n; i++) {
-                if (var_matches(xarg, data[i]))
+                bool matches;
+                if (var_matches(xarg, data[i], &matches) == RES_ERROR)
+                        err_clear();
+                else if (matches)
                         count++;
         }
         return intvar_new(count);

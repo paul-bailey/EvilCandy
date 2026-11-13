@@ -790,27 +790,36 @@ var_compare(Object *a, Object *b, int *result)
  *
  * This falls back on '===' if no .cmpeq method exists for type.
  */
-bool
-var_matches(Object *alice, Object *bob)
+enum result_t
+var_matches(Object *alice, Object *bob, bool *result)
 {
-        if (alice == bob)
-                return true;
-        if (isvar_number(alice) && isvar_number(bob))
-                return var_number_matches(alice, bob);
-        if (alice->v_type != bob->v_type)
-                return false;
-        if (!alice->v_type->cmpeq) {
-                /* no .cmpeq() method means "!== implies !=" */
-                return false;
-        }
         bool matches;
-        enum result_t res;
-        res = alice->v_type->cmpeq(alice, bob, &matches);
-        if (res == RES_ERROR) {
-                err_clear();
-                matches = false;
+
+        if (alice == bob)
+                goto return_true;
+        if (isvar_number(alice) && isvar_number(bob)) {
+                matches = var_number_matches(alice, bob);
+                goto return_matches;
         }
-        return matches;
+        if (alice->v_type != bob->v_type)
+                goto return_false;
+
+        /* no .cmpeq() method means "!== implies !=" */
+        if (!alice->v_type->cmpeq)
+                goto return_false;
+
+        if (alice->v_type->cmpeq(alice, bob, &matches) == RES_ERROR)
+                return RES_ERROR;
+
+return_matches:
+        *result = matches;
+        return RES_OK;
+return_true:
+        *result = true;
+        return RES_OK;
+return_false:
+        *result = false;
+        return RES_OK;
 }
 
 /**
@@ -826,6 +835,7 @@ enum result_t
 var_compare_iarg(Object *a, Object *b, int iarg, bool *result)
 {
         int cmp;
+        bool matches;
         switch (iarg) {
         case IARG_EQ3:
                 cmp = (b == a);
@@ -834,10 +844,14 @@ var_compare_iarg(Object *a, Object *b, int iarg, bool *result)
                 cmp = (b != a);
                 break;
         case IARG_EQ:
-                cmp = var_matches(a, b);
+                if (var_matches(a, b, &matches) == RES_ERROR)
+                        return RES_ERROR;
+                cmp = matches;
                 break;
         case IARG_NEQ:
-                cmp = !var_matches(a, b);
+                if (var_matches(a, b, &matches) == RES_ERROR)
+                        return RES_ERROR;
+                cmp = !matches;
                 break;
         case IARG_HAS:
                 cmp = var_hasitem(a, b);

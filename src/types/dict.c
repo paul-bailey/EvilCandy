@@ -153,6 +153,8 @@ key_match(Object *key1, Object *key2, hash_t key2_hash)
          * Since we already have the hash of key2 and since keys are
          * usually strings, try to fast-path this.
          */
+        bool matches;
+        enum result_t res;
         if (isvar_string(key1)) {
                 if (isvar_string(key2)) {
                         if (var_hash(key1) != key2_hash)
@@ -161,7 +163,18 @@ key_match(Object *key1, Object *key2, hash_t key2_hash)
                 }
                 return false;
         }
-        return var_matches(key1, key2);
+
+        res = var_matches(key1, key2, &matches);
+        if (res == RES_ERROR) {
+                /*
+                 * FIXME: This should only very rare, only in extreme
+                 * cases of recursion, but it can happen, and there is
+                 * currently no good way to propagate the error upstream.
+                 */
+                err_clear();
+                return false;
+        }
+        return matches;
 }
 
 static void
@@ -550,7 +563,12 @@ dict_cmpeq(Object *a, Object *b, bool *result)
                         *result = false;
                         goto unlock;
                 }
-                *result = var_matches(da->d_vals[i], vb);
+                if (var_matches(da->d_vals[i], vb, result)
+                    == RES_ERROR) {
+                        VAR_DECR_REF(vb);
+                        dict_unlock(da);
+                        return RES_ERROR;
+                }
                 VAR_DECR_REF(vb);
                 if (!(*result))
                         break;

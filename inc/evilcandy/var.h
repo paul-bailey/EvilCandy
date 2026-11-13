@@ -133,7 +133,7 @@ static inline enum result_t var_delitem(Object *obj, Object *key)
         { return var_setitem(obj, key, NULL); }
 
 extern enum result_t var_compare(Object *a, Object *b, int *result);
-extern bool var_matches(Object *a, Object *b);
+extern enum result_t var_matches(Object *a, Object *b, bool *result);
 extern enum result_t var_compare_iarg(Object *a, Object *b,
                                       int iarg, bool *result);
 extern int var_sort(Object *v);

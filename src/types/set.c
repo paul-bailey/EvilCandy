@@ -1,5 +1,6 @@
 /* set.c - Implementation of set data type */
 #include <evilcandy/debug.h>
+#include <evilcandy/err.h>
 #include <evilcandy/string_writer.h>
 #include <evilcandy/vm.h>
 #include <evilcandy/global.h>
@@ -64,6 +65,8 @@ static bool
 key_match(Object *key1, Object *key2, hash_t key2_hash)
 {
         /* XXX: DRY violation with 'key_match' in dict.c */
+        bool matches;
+        enum result_t res;
         if (isvar_string(key1)) {
                 if (isvar_string(key2)) {
                         if (var_hash(key1) != key2_hash)
@@ -72,7 +75,18 @@ key_match(Object *key1, Object *key2, hash_t key2_hash)
                 }
                 return false;
         }
-        return var_matches(key1, key2);
+
+        res = var_matches(key1, key2, &matches);
+        if (res == RES_ERROR) {
+                /*
+                 * FIXME: This should only very rare, only in extreme
+                 * cases of recursion, but it can happen, and there is
+                 * currently no good way to propagate the error upstream.
+                 */
+                err_clear();
+                return false;
+        }
+        return matches;
 }
 
 static int

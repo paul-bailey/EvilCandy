@@ -17,6 +17,11 @@
 
 #include <string.h>
 
+/*
+ * FIXME: See where err_clear() is used around var_matches() call.
+ * I need to find a good way to propagate these errors.
+ */
+
 #define V2TUP(v_)               ((struct tuplevar_t *)(v_))
 
 /* **********************************************************************
@@ -99,7 +104,12 @@ tuple_cmpeq(Object *a, Object *b, bool *result)
 
         res = true;
         for (i = 0; i < n; i++) {
-                res = var_matches(aitems[i], bitems[i]);
+                enum result_t status;
+                status = var_matches(aitems[i], bitems[i], &res);
+                if (status == RES_ERROR) {
+                        recursion--;
+                        return RES_ERROR;
+                }
                 if (!res)
                         break;
         }
@@ -244,7 +254,10 @@ tuple_hasitem(Object *tup, Object *item)
         n = seqvar_size(tup);
         data = tuple_get_data(tup);
         for (i = 0; i < n; i++) {
-                if (var_matches(data[i], item))
+                bool matches;
+                if (var_matches(data[i], item, &matches) == RES_ERROR)
+                        err_clear();
+                else if (matches)
                         return true;
         }
         return false;
@@ -310,7 +323,10 @@ do_tuple_index(Frame *fr)
 
         data = tuple_get_data(self);
         for (i = start; i < stop; i++) {
-                if (var_matches(xarg, data[i]))
+                bool matches;
+                if (var_matches(xarg, data[i], &matches) == RES_ERROR)
+                        err_clear();
+                else if (matches)
                         return intvar_new(i);
         }
 
@@ -334,7 +350,10 @@ do_tuple_count(Frame *fr)
         data = tuple_get_data(self);
         count = 0;
         for (i = 0; i < n; i++) {
-                if (var_matches(xarg, data[i]))
+                bool matches;
+                if (var_matches(xarg, data[i], &matches) == RES_ERROR)
+                        err_clear();
+                else if (matches)
                         count++;
         }
         return intvar_new(count);

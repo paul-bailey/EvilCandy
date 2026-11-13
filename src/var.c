@@ -726,10 +726,16 @@ var_compare_numbers(Object *alice, Object *bob, int *result)
 static bool
 var_number_matches(Object *alice, Object *bob)
 {
+        bool matches;
+        enum result_t res;
         if (var_number_must_swap(alice, bob))
-                return bob->v_type->cmpeq(bob, alice);
+                res = bob->v_type->cmpeq(bob, alice, &matches);
         else
-                return alice->v_type->cmpeq(alice, bob);
+                res = alice->v_type->cmpeq(alice, bob, &matches);
+
+        /* Numbers should never fail this. */
+        bug_on(res == RES_ERROR);
+        return matches;
 }
 
 /*
@@ -797,7 +803,14 @@ var_matches(Object *alice, Object *bob)
                 /* no .cmpeq() method means "!== implies !=" */
                 return false;
         }
-        return alice->v_type->cmpeq(alice, bob);
+        bool matches;
+        enum result_t res;
+        res = alice->v_type->cmpeq(alice, bob, &matches);
+        if (res == RES_ERROR) {
+                err_clear();
+                matches = false;
+        }
+        return matches;
 }
 
 /**
@@ -805,8 +818,9 @@ var_matches(Object *alice, Object *bob)
  * @a:          Left operand
  * @b:          Right operand
  * @iarg:       One of the IARG_xxx enums defined in instruction.h
+ * @result:     True if "@a @iarg @b" is true, false otherwise.
  *
- * Return: True if "@a @iarg @b" is true, false otherwise.
+ * Return RES_OK or RES_ERROR
  */
 enum result_t
 var_compare_iarg(Object *a, Object *b, int iarg, bool *result)

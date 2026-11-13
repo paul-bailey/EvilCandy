@@ -264,15 +264,17 @@ bytes_cmp(Object *a, Object *b, int *result)
         return RES_OK;
 }
 
-static bool
-bytes_cmpeq(Object *a, Object *b)
+static enum result_t
+bytes_cmpeq(Object *a, Object *b, bool *result)
 {
         bug_on(a->v_type != b->v_type);
         size_t len = seqvar_size(a);
-        if (len != seqvar_size(b))
-                return false;
-
-        return !memcmp(bytes_get_data(a), bytes_get_data(b), len);
+        if (len != seqvar_size(b)) {
+                *result = false;
+        } else {
+                *result = !memcmp(bytes_get_data(a), bytes_get_data(b), len);
+        }
+        return RES_OK;
 }
 
 static bool

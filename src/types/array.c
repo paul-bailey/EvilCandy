@@ -687,42 +687,44 @@ array_cmp(Object *a, Object *b, int *res)
         return status;
 }
 
-static bool
-array_cmpeq(Object *a, Object *b)
+static enum result_t
+array_cmpeq(Object *a, Object *b, bool *result)
 {
         static long recursion = 0;
 
         size_t i, n;
-        bool res;
         Object **aitems, **bitems;
 
         bug_on(!isvar_array(a));
         bug_on(!isvar_array(b));
 
         n = seqvar_size(a);
-        if (n != seqvar_size(b))
-                return false;
+        if (n != seqvar_size(b)) {
+                *result = false;
+                return RES_OK;
+        }
 
         aitems = array_get_data(a);
         bitems = array_get_data(b);
         bug_on(!aitems || !bitems);
 
-        res = true;
+        *result = true;
 
-        /* XXX: see gh issue 76, same issue as tuple_cmpeq(). */
-        if (recursion >= RECURSION_MAX)
-                return false;
+        if (recursion >= RECURSION_MAX) {
+                err_setstr(RecursionError, "Recursion limit reached");
+                return RES_ERROR;
+        }
         recursion++;
 
         for (i = 0; i < n; i++) {
                 if (!var_matches(aitems[i], bitems[i])) {
-                        res = false;
+                        *result = false;
                         break;
                 }
         }
 
         recursion--;
-        return res;
+        return RES_OK;
 }
 
 static bool

@@ -141,13 +141,14 @@ float_cmp(Object *a, Object *b, int *result)
         return RES_OK;
 }
 
-static bool
-float_cmpeq(Object *a, Object *b)
+static enum result_t
+float_cmpeq(Object *a, Object *b, bool *result)
 {
         double fa, fb;
         DOUBLE(a, fa);
         DOUBLE(b, fb);
-        return fa == fb;
+        *result = (fa == fb);
+        return RES_OK;
 }
 
 static bool

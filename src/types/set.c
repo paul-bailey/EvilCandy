@@ -360,14 +360,16 @@ set_str(Object *set)
         return stringvar_from_writer(&wr);
 }
 
-static bool
-set_cmpeq(Object *a, Object *b)
+static enum result_t
+set_cmpeq(Object *a, Object *b, bool *result)
 {
         struct setvar_t *sv;
         size_t i;
 
-        if (seqvar_size(a) != seqvar_size(b))
-                return (int)(seqvar_size(a) - seqvar_size(b));
+        if (seqvar_size(a) != seqvar_size(b)) {
+                *result = (int)(seqvar_size(a) - seqvar_size(b));
+                return RES_OK;
+        }
 
         /* Sizes are equal, so if a is a subset of b then a == b */
         sv = (struct setvar_t *)a;
@@ -375,10 +377,14 @@ set_cmpeq(Object *a, Object *b)
                 Object *k = sv->s_keys[i];
                 if (!k || k == BUCKET_DEAD)
                         continue;
-                if (!set_hasitem(b, k))
-                        return false;
+                if (!set_hasitem(b, k)) {
+                        *result = false;
+                        return RES_OK;
+                }
         }
-        return true;
+
+        *result = true;
+        return RES_OK;
 }
 
 static void

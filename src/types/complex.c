@@ -155,14 +155,15 @@ complex_cmp(Object *a, Object *b, int *result)
         return RES_ERROR;
 }
 
-static bool
-complex_cmpeq(Object *a, Object *b)
+static enum result_t
+complex_cmpeq(Object *a, Object *b, bool *result)
 {
         complex double ca, cb;
         COMPLEX(a, ca);
         COMPLEX(b, cb);
 
-        return ca == cb;
+        *result = (ca == cb);
+        return RES_OK;
 }
 
 static bool

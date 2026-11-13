@@ -176,13 +176,14 @@ int_cmp(Object *a, Object *b, int *result)
         return RES_OK;
 }
 
-static bool
-int_cmpeq(Object *a, Object *b)
+static enum result_t
+int_cmpeq(Object *a, Object *b, bool *result)
 {
         bug_on(!isvar_int(a) || !isvar_int(b));
         long long la = intvar_toll(a);
         long long lb = intvar_toll(b);
-        return la == lb;
+        *result = (la == lb);
+        return RES_OK;
 }
 
 static Object *

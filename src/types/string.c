@@ -2505,11 +2505,12 @@ string_cat(Object *a, Object *b)
         return stringvar_from_writer(&wr);
 }
 
-static bool
-string_cmpeq(Object *a, Object *b)
+static enum result_t
+string_cmpeq(Object *a, Object *b, bool *result)
 {
         bug_on(!isvar_string(a) || !isvar_string(b));
-        return string_eq(a, b);
+        *result = string_eq(a, b);
+        return RES_OK;
 }
 
 static enum result_t

@@ -67,8 +67,8 @@ tuple_str(Object *t)
         return ret;
 }
 
-static bool
-tuple_cmpeq(Object *a, Object *b)
+static enum result_t
+tuple_cmpeq(Object *a, Object *b, bool *result)
 {
         static long recursion = 0;
         bool res;
@@ -78,8 +78,10 @@ tuple_cmpeq(Object *a, Object *b)
         bug_on(!isvar_tuple(a) || !isvar_tuple(b));
 
         n = seqvar_size(a);
-        if (n != seqvar_size(b))
-                return false;
+        if (n != seqvar_size(b)) {
+                *result = false;
+                return RES_OK;
+        }
 
         aitems = tuple_get_data(a);
         bitems = tuple_get_data(b);
@@ -89,8 +91,10 @@ tuple_cmpeq(Object *a, Object *b)
          * allowed to return an error.  That needs to be fixed a layer
          * up, after which we need to also fix it here.
          */
-        if (recursion >= RECURSION_MAX)
-                return false;
+        if (recursion >= RECURSION_MAX) {
+                err_setstr(RecursionError, "Recurion limit reached");
+                return RES_ERROR;
+        }
         recursion++;
 
         res = true;
@@ -101,7 +105,8 @@ tuple_cmpeq(Object *a, Object *b)
         }
 
         recursion--;
-        return res;
+        *result = res;
+        return RES_OK;
 }
 
 static enum result_t

@@ -112,13 +112,14 @@ range_hasitem(Object *rng, Object *item)
         return true;
 }
 
-static bool
-range_cmpeq(Object *a, Object *b)
+static enum result_t
+range_cmpeq(Object *a, Object *b, bool *result)
 {
         struct rangevar_t *ra = V2R(a), *rb = V2R(b);
-        return ra->start == rb->start
-                && ra->stop == rb->stop
-                && ra->step == rb->step;
+        *result = (ra->start == rb->start
+                   && ra->stop == rb->stop
+                   && ra->step == rb->step);
+        return RES_OK;
 }
 
 static Object *

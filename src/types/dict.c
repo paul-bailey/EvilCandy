@@ -22,6 +22,7 @@
 #include <evilcandy/types/string.h>
 #include <evilcandy/types/tuple.h>
 #include <evilcandy/types/number_types.h>
+#include <internal/errmsg.h>
 #include <internal/uarg.h>
 #include <internal/type_registry.h>
 #include <internal/types/string.h>
@@ -511,26 +512,33 @@ dict_copyto_with_flags(Object *to, Object *from,
  *              Built-in Operator Callbacks
  ***********************************************************************/
 
-static bool
-dict_cmpeq(Object *a, Object *b)
+static enum result_t
+dict_cmpeq(Object *a, Object *b, bool *result)
 {
         struct dictvar_t *da;
         size_t i;
-        bool ret;
 
         bug_on(!isvar_dict(a) && !isvar_dict(b));
-        if (a == b)
-                return true;
-        if (!isvar_dict(b))
-                return false;
-        if (seqvar_size(a) != seqvar_size(b))
-                return false;
+        if (a == b) {
+                *result = true;
+                return RES_OK;
+        }
+        if (!isvar_dict(b)) {
+                *result = false;
+                return RES_OK;
+        }
+        if (seqvar_size(a) != seqvar_size(b)) {
+                *result = false;
+                return RES_OK;
+        }
 
         da = V2D(a);
-        if (dict_lock(da) == RES_ERROR)
-                return false;
+        if (dict_lock(da) == RES_ERROR) {
+                err_locked();
+                return RES_ERROR;
+        }
 
-        ret = true;
+        *result = true;
         for (i = 0; i < da->d_size; i++) {
                 Object *k, *vb;
                 k = da->d_keys[i];
@@ -539,18 +547,18 @@ dict_cmpeq(Object *a, Object *b)
 
                 vb = dict_getitem(b, k);
                 if (!vb) {
-                        ret = false;
+                        *result = false;
                         goto unlock;
                 }
-                ret = var_matches(da->d_vals[i], vb);
+                *result = var_matches(da->d_vals[i], vb);
                 VAR_DECR_REF(vb);
-                if (!ret)
+                if (!(*result))
                         break;
         }
 
 unlock:
         dict_unlock(da);
-        return ret;
+        return RES_OK;
 }
 
 static bool

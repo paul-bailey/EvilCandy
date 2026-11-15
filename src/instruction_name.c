@@ -11,7 +11,7 @@
 #include <internal/vm.h>
 #include <internal/instruction_name.h>
 
-static const char *INSTR_NAMES[N_INSTR] = {
+static const char *const INSTR_NAMES[N_INSTR] = {
 #include "disassemble_gen.c.h"
 };
 
@@ -47,7 +47,10 @@ instruction_name(int opcode)
         return INSTR_NAMES[opcode];
 }
 
-/* return INSTR_xxx enum or -1 if @key does not match */
+/*
+ * Return INSTR_xxx enum or -1 if @key does not match
+ * or there was an error.
+ */
 int
 instruction_from_key(Object *key)
 {
@@ -60,6 +63,7 @@ instruction_from_key(Object *key)
                 return -1;
         bug_on(!isvar_int(v));
         ival = intvar_toi(v);
+        VAR_DECR_REF(v);
         bug_on(err_occurred() || ival < 0 || ival >= N_INSTR);
         return ival;
 }

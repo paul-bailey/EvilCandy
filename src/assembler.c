@@ -58,16 +58,15 @@
  * The @flags arg used in some of the functions below.
  * @FE_CONTINUE: We're the start of a loop where 'continue' may
  *          break us out.
- * @FE_TOP: Two things must be true: 1. We're in interactive mode,
- *          AND 2. we're at the top-level statement
+ * @FE_TOP: Two things must be true: 1. We're in interactive mode
+ *          or string mode, AND 2. we're at the top-level statement
  * @FE_CHECKTUPLE: Used by assemble_expr() to determine whether
  *          it should check if an expression is followed by a
  *          comma and, if so, build a tuple.  This supports lazy
  *          tuple expressions that don't use parentheses.
  * @FE_EVALONLY: If set, only parse evaluation expressions.
- * @FEE_MASK: OR flags with this to turn it into one of the
- *          three mutually-exclusive arguments to
- *          assemble_primary_elements
+ * @FEE_MASK: (flags & FEE_MASK) create one of the three
+ *          mutually-exclusive arguments to assemble_primary_elements()
  * @FEE_EVAL: Call to assemble_primary_elements from expression.
  *          Elements are to be treated as read-only, assignment
  *          operators are not allowed.
@@ -123,7 +122,6 @@ as_next_funcno(struct assemble_t *a)
         return a->func++;
 }
 
-/* @src is assumed to be a->oc, but we'll keep it general */
 static inline token_pos_t
 as_savetok(struct assemble_t *a, struct token_t **tok)
 {
@@ -379,6 +377,10 @@ as_symbol_seek(struct assemble_t *a, Object *name, int *arg)
          * In the case of .af_locals, we search backwards, since locals
          * inside the current program flow block "{...}" take precedence
          * over higher-up locals.
+         *
+         * FIXME: Actually, that's wishful thinking.  We're also called
+         * from as_add_local(), so stack-variable shadowing is prohibited
+         * anyway.
          */
         if ((i = array_rindexof(fr->af_locals, name)) >= 0) {
                 i = localmap_idx(a, i);
@@ -627,8 +629,8 @@ cleanup_names(struct list_t *names)
 
 /*
  * common to assemble_unpacker and assemble_declarator stmt
- * This should end with token state pointing at '=' or (if
- * let/global) ';'
+ * This should stop at the first token following the comma-separated
+ * names.
  */
 static int
 gather_names(struct assemble_t *a, struct list_t *names,
@@ -717,7 +719,7 @@ cleanup_arglist(struct arglist_t *alist)
 
 /*
  * parse args (for a function *definition*, not for a function *call*)
- * a->oc->t points at the first token after the opening parenthesis.
+ * a->oc->t points at the opening parenthesis.
  */
 static enum result_t
 gather_arglist(struct assemble_t *a,
@@ -870,7 +872,6 @@ as_make_argspec(int nargs, int optind, int kwind)
 
 /*
  * Helper to assemble_arrow_lambda() and assmeble_funcdef().
- * @alist is cleaned up in this function, don't use afterwards.
  *
  * return 0 if success, -1 if error
  */
@@ -1007,7 +1008,6 @@ assemble_arrow_lambda(struct assemble_t *a)
                         goto err_clean;
                 goto not_arrow;
         }
-        /* TODO: perform cleanup */
 
         if (as_lex(a) < 0)
                 goto err_clean;
@@ -1112,7 +1112,7 @@ assemble_tuple_or_expression(struct assemble_t *a, bool check_rpar)
         } else {
                 if (n_items != 1) {
                         /*
-                         * we're called from top of eval_expr() too, so
+                         * we're called from top of assemble_expr() too, so
                          * a bad expression like 'let x = ;' would get us
                          * to this very spot.
                          */
@@ -1354,9 +1354,13 @@ assemble_setdef(struct assemble_t *a)
 
 /*
  * saw "class", expect:
- *      (base) [by name] { ns }
- *      (bases,...) [by name] { ns }
- *      () [by name] { ns }
+ *      [by name] (base) { ns }
+ *      [by name] (bases,...) { ns }
+ *      [by name] () { ns }
+ *
+ * FIXME: Much more intuitive to programmers if parentheses precede
+ * the "by" soft keyword, but it requires documentation, examples, and
+ * sample programs to all follow suit.
  */
 static int
 assemble_classdef(struct assemble_t *a, struct token_t *name)
@@ -1375,10 +1379,13 @@ assemble_classdef(struct assemble_t *a, struct token_t *name)
         } else {
                 as_unlex(a);
         }
+
         /*
-         * Do not just call assemble_expr() twice; enforce 'class'
-         * to be followed by at least literal expressions.
+         * TODO: Add "as" i.e. "clas() as NAME", so anonymous
+         * declarations can have the same debugging visibility as
+         * with named classes.
          */
+
         if (as_errlex(a, OC_LPAR) < 0)
                 return -1;
         if ((res = assemble_leftpar_expr(a, false)) < 0)
@@ -1516,11 +1523,10 @@ maybe_closure(struct assemble_t *a, Object *name, token_pos_t pos, int *idx)
 /*
  * ainstr_load/assign_symbol
  *
- * @name:  name of symbol, token assumed to be saved from a->oc already.
  * @instr: either INSTR_LOAD_LOCAL, or INSTR_ASSIGN_LOCAL.  It will be
  *         changed to NAME or GLOBAL if necessary.
  * @pos:   Saved token position when saving name; needed to maybe pass to
- *         seek_or_add const
+ *         as_seek_rodata_tok().
  */
 static int
 ainstr_load_or_assign(struct assemble_t *a, int instr, token_pos_t pos)
@@ -1802,10 +1808,8 @@ assemble_expr5_atomic(struct assemble_t *a)
 
         case OC_NULL:
                 /*
-                 * we don't need to save empty var in rodata,
-                 * regular push operation pushes empty by default.
-                 * This is still part of the evaluation, so no need
-                 * for as_add_local().
+                 * FIXME: This expands .rodata to include a reference
+                 * to NullVar.  Should I care about the effect on memory?
                  */
                 ainstr_load_null(a);
                 break;
@@ -2336,7 +2340,7 @@ assemble_identifier(struct assemble_t *a, unsigned int flags)
                 struct list_t *p;
 
                 if (a->oc->t == OC_SEMI) {
-                        /* empty statement, e.g. "a, b" */
+                        /* expression statement, e.g. "a, b" */
                         token_pos_t pos = AS_LIST2NAMES(names.prev)->pos;
                         (void)as_swap_pos(a, pos);
                         as_unlex(a);
@@ -2404,9 +2408,9 @@ assemble_identifier(struct assemble_t *a, unsigned int flags)
                 return assemble_primary_elements__(a);
         } else {
                 /*
-                 * either an empty statement beginning with an identifier
-                 * (eg. "a == b") or a bad statement.  Try evaluation
-                 * instead.
+                 * either an expression statement (allowed in EvilCandy)
+                 * beginning with an identifier (eg. "a == b") or a bad
+                 * statement.  Try evaluation instead.
                  */
                 as_unlex(a);
                 as_unlex(a);
@@ -2875,7 +2879,7 @@ assemble_foreach1(struct assemble_t *a, int breakto)
                         goto err_cleanup;
         }
 
-        /* maybe replace 'haystack' with its keys */
+        /* maybe replace 'haystack' with iterator */
         add_instr(a, INSTR_FOREACH_SETUP, 0, 0);
         if (as_set_label(a, iter) < 0)
                 goto err_cleanup;
@@ -2936,7 +2940,7 @@ assemble_throw(struct assemble_t *a)
  * "function name(){...}" as opposed to "let name = function(){...};"
  * "class name(){...}"    as opposed to "let name = class(){...};"
  *
- * assemble_eval_expr() deals with the latter case, this deals with the
+ * assemble_expr() deals with the latter case, this deals with the
  * former, making it functionally equivalent to the latter.
  * These are only permitted as statements; they cannot exist as
  * expressions, e.g. "let x = function y() {...};"
@@ -3211,7 +3215,7 @@ eval_only:
                 break;
         }
 
-        /* Throw result away */
+        /* Need to balance stack */
         if (need_pop) {
                 if (!a->fp && !!(flags & FE_EVALONLY)) {
                         add_instr(a, INSTR_RETURN_VALUE, 0, 0);
@@ -3393,9 +3397,9 @@ assemble_next(struct assemble_t *a, bool toeof, unsigned int flags)
  *                      API functions
  ***********************************************************************/
 /*
- * assemble() is the only intentional API function, the rest below are
- * forward-declared in assemble_priv.h and used by assemble_post.c and
- * reassemble.c
+ * assemble() and assemble_string() are the only intentional API
+ * functions.  The rest below are forward-declared in internal/assemble.h
+ * and used by assemble_post.c and reassemble.c.
  */
 
 void

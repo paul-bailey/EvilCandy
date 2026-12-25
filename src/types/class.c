@@ -520,7 +520,7 @@ type_validate_new_attr(Object *name, void *unused)
                 if (!strcmp(s, *dunder))
                         return RES_OK;
         }
-        err_setstr(TypeError, "unrecodnized dunder %s", s);
+        err_setstr(TypeError, "unrecognized dunder %s", s);
         return RES_ERROR;
 }
 
@@ -1064,6 +1064,7 @@ typevar_new_user(Object *bases, Object *dict,
                 return ErrorVar;
         }
 
+        /* XXX: instead of estrdup, use string_encode_uft8(name) */
         if (name)
                 tp->name = estrdup(string_cstring(name));
         else

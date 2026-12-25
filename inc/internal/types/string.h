@@ -21,6 +21,11 @@ struct stringvar_t {
  * string helpers - Only call these if you already type-checked @v
  */
 /* may be different from seqvar_size if not entirely ASCII */
+/*
+ * FIXME: string_width() and string_isascii() are confusing in that they
+ * are used asymmetrically to determine encoding capabilities (e.g. see
+ * io.c's buffered-text writes).  These checks are rarely used otherwise.
+ */
 static inline size_t string_nbytes(Object *v)
         { return ((struct stringvar_t *)v)->s_ascii_len; }
 static inline bool string_isascii(Object *v)
@@ -34,6 +39,12 @@ static inline void *string_data(Object *v)
 static inline const char *
 string_cstring(Object *v)
 {
+        /*
+         * FIXME: "return v->s ? v->s : string_fill_cstring__(v);"
+         * where the helper function sets v->s to
+         * string_encode_points_utf8().  Currently that is done
+         * at object creation time, whether it is needed or not.
+         */
         bug_on(!isvar_string(v));
         return ((struct stringvar_t *)v)->s;
 }
@@ -64,6 +75,7 @@ string_hash(Object *v)
         return vs->s_hash ? vs->s_hash : string_update_hash__(v);
 }
 
+/* FIXME: Replace this with buffer alternative to string_encode_utf8() */
 static inline void
 buffer_put_strobj(struct buffer_t *buf, Object *v)
 {

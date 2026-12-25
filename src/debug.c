@@ -31,7 +31,7 @@ struct debug_locations_t {
         Object *xptr;
 };
 
-struct debug_stack_t {
+static struct debug_stack_t {
         struct debug_locations_t *locations;
         ssize_t locations_alloc;
         ssize_t nr_locations;
@@ -42,19 +42,6 @@ struct debug_stack_t {
 };
 
 static bool debug_error = false;
-
-static void
-debug_free_stack(struct debug_stack_t *dbg)
-{
-        size_t i;
-        for (i = 0; i < dbg->nr_locations; i++) {
-                Object *xptr = dbg->locations[i].xptr;
-                if (xptr)
-                        VAR_DECR_REF(xptr);
-        }
-        efree(dbg->locations);
-        efree(dbg);
-}
 
 static void
 debug_push_location_to(Frame *fr, size_t instr_offset,
@@ -112,37 +99,6 @@ debug_stack_to_object(struct debug_stack_t *dbg)
         return ret;
 }
 
-static struct debug_stack_t *
-debug_stack_copy(const struct debug_stack_t *from)
-{
-        struct debug_stack_t *dbg;
-        struct debug_locations_t *locations;
-        size_t i, nbytes;
-        const size_t WIDTH = sizeof(struct debug_locations_t);
-
-        dbg = emalloc(sizeof(*dbg));
-        memset(dbg, 0, sizeof(*dbg));
-
-        nbytes = from->nr_locations * WIDTH;
-        /* we just happen to know we're going to push one more */
-        locations = emalloc(nbytes + WIDTH);
-        memcpy(locations, from->locations, nbytes);
-        /* zero the trailing unused, for caution */
-        memset(&locations[from->nr_locations], 0, WIDTH);
-
-        for (i = 0; i < from->nr_locations; i++) {
-                Object *xptr = locations[i].xptr;
-                if (xptr)
-                        VAR_INCR_REF(xptr);
-        }
-
-        dbg->locations          = locations;
-        /* see above emalloc size */
-        dbg->locations_alloc    = from->nr_locations + 1;
-        dbg->nr_locations       = from->nr_locations;
-        return dbg;
-}
-
 /**
  * debug_mark_error - Mark a spot where something bad happened.
  * @fr:           Frame where the error occurred.
@@ -164,7 +120,6 @@ debug_stack_copy(const struct debug_stack_t *from)
 Object *
 debug_mark_error(Frame *fr, ssize_t instr_offset)
 {
-        struct debug_stack_t *dbg;
         Object *ret;
 
         if (debug_error)
@@ -172,17 +127,15 @@ debug_mark_error(Frame *fr, ssize_t instr_offset)
         debug_error = true;
 
         /*
-         * XXX REVISIT: There's a lot of redundant allocation/freeing
-         * going on here.  I assume exceptions are special enough to
-         * justify the slower-going, but some of these could be caught
-         * in a try/catch statement sitting just a function upstream.
+         * XXX REVISIT: Assumes no reentrance into 'debug', but that's
+         * only fine for now.
          */
-        dbg = debug_stack_copy(&debug);
         if (instr_offset >= 0)
-                debug_push_location_to(fr, instr_offset, dbg);
+                debug_push_location(fr, instr_offset);
+        ret = debug_stack_to_object(&debug);
+        if (instr_offset >= 0)
+                debug_pop_location();
 
-        ret = debug_stack_to_object(dbg);
-        debug_free_stack(dbg);
         return ret;
 }
 
@@ -288,17 +241,11 @@ close:
  * @print_lines: true to attempt reopening file to print line where
  *      suspected error occurred, as well as calling function.  This will
  *      skip pipes and TTYs.
- *
- * This clears the error traceback.
  */
 void
 debug_print_trace(Object *dbg, FILE *fp, bool print_lines)
 {
         ssize_t i, n;
-
-        /* print nothing */
-        if (!debug_error)
-                return;
 
         if (!isvar_tuple(dbg))
                 goto bail;
@@ -313,6 +260,8 @@ debug_print_trace(Object *dbg, FILE *fp, bool print_lines)
 
                 tup = tuple_borrowitem(dbg, i);
                 if (!isvar_tuple(tup))
+                        goto bail;
+                if (seqvar_size(tup) != 2)
                         goto bail;
 
                 instr_offs = tuple_borrowitem(tup, 0);

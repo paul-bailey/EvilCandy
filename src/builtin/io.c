@@ -1189,6 +1189,13 @@ text_write(struct textfile_t *txt, Object *so)
                 break;
 
         case CODEC_LATIN1:
+                /*
+                 * FIXME: Will change so that string_data() doesn't work
+                 * here, because .s_unicode will become 32-bits wide.
+                 * See issue #79.  We'll need to encode into bytes type
+                 * and get that object's data, so bytesvar_new() below
+                 * will have to be specific to above cases.
+                 */
                 if (string_width(so) > 1) {
                         err_setstr(ValueError,
                                 "Unicode points too big for Latin1");

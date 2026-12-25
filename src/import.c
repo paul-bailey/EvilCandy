@@ -10,6 +10,7 @@
 #include <evilcandy/types/function.h>
 #include <evilcandy/types/dict.h>
 #include <evilcandy/types/number_types.h>
+#include <evilcandy/types/string.h>
 #include <internal/path.h>
 #include <internal/import.h>
 #include <internal/types/sequential_types.h>
@@ -35,6 +36,13 @@ enum {
         MODULE_LOADED,
 };
 
+enum {
+        MODIDX_VALUE = 0,
+        MODIDX_STATE = 1,
+        MODIDX_NAME = 2,
+        MODULE_ARRAY_SIZE = 3,
+};
+
 static Object *
 module_makekey(FILE *fp, const char *file_name)
 {
@@ -42,8 +50,8 @@ module_makekey(FILE *fp, const char *file_name)
         struct stat statbuf;
 
         /*
-         * Key imports by file identity rather than normalized path. The
-         * path cleanup in push_path() is lexical, so symlinks and hard
+         * Key imports by file identity rather than normalized path.
+         * push_path() does no path-redundancy cleanup, so symlinks and hard
          * links can still name the same file different ways. fstat()
          * also lets us reject unsupported non-regular files after
          * opening.
@@ -117,12 +125,13 @@ module_cache_lookup(Object *key)
 
 /* Done early to catch cyclic loads */
 static Object *
-module_new(Object *key)
+module_new(Object *key, const char *name)
 {
-        Object *mod, *stack[2];
-        stack[0] = VAR_NEW_REF(NullVar);
-        stack[1] = intvar_new(MODULE_LOADING);
-        mod = arrayvar_from_stack(stack, 2, true);
+        Object *mod, *stack[MODULE_ARRAY_SIZE];
+        stack[MODIDX_VALUE] = VAR_NEW_REF(NullVar);
+        stack[MODIDX_STATE] = intvar_new(MODULE_LOADING);
+        stack[MODIDX_NAME] = stringvar_new(name);
+        mod = arrayvar_from_stack(stack, MODULE_ARRAY_SIZE, true);
 
         module_cache_insert(mod, key);
         return mod;
@@ -132,12 +141,13 @@ static void
 module_set(Object *module, Object *value, int state)
 {
         Object **data;
-        bug_on(!isvar_array(module) || seqvar_size(module) != 2);
+        bug_on(!isvar_array(module));
+        bug_on(seqvar_size(module) != MODULE_ARRAY_SIZE);
         data = array_get_data(module);
-        VAR_DECR_REF(data[0]);
-        VAR_DECR_REF(data[1]);
-        data[0] = VAR_NEW_REF(value);
-        data[1] = intvar_new(state);
+        VAR_DECR_REF(data[MODIDX_VALUE]);
+        VAR_DECR_REF(data[MODIDX_STATE]);
+        data[MODIDX_VALUE] = VAR_NEW_REF(value);
+        data[MODIDX_STATE] = intvar_new(state);
 }
 
 static Object *
@@ -145,9 +155,10 @@ reimport(Object *module)
 {
         Object *ret;
         int state = MODULE_ERROR;
+        const char *name = "";
         enum result_t res;
 
-        res = vm_getargs_sv(module, "[<*>i!]", &ret, &state);
+        res = vm_getargs_sv(module, "[<*>is!]", &ret, &state, &name);
         bug_on(res == RES_ERROR);
         (void)res;
 
@@ -159,7 +170,9 @@ reimport(Object *module)
                 err_setstr(RuntimeError, "cyclic load error");
                 break;
         case MODULE_ERROR:
-                err_setstr(RuntimeError, "bad module state");
+                err_setstr(RuntimeError,
+                           "Cannot import %s: a previous initialization attempt failed",
+                           name);
                 break;
         default:
                 DBUG("malformed module state %d", state);
@@ -175,6 +188,10 @@ reimport(Object *module)
  *
  * Return: Executed return value of the module at @file_name.  This may
  * be cached already, in which case the cached value will be returned.
+ *
+ * TODO: Add "force" flag if reimport() finds a matching module in a
+ * MODULE_ERROR state.  It will be useful for interactive mode import
+ * retries.
  */
 Object *
 evc_import(Frame *fr, const char *file_name)
@@ -201,7 +218,11 @@ evc_import(Frame *fr, const char *file_name)
                 fclose(fp);
                 ret = reimport(mod);
         } else {
-                mod = module_new(key);
+                /*
+                 * XXX: here name will be diagnostic only, so a
+                 * platform-abstract notdir() function would be useful.
+                 */
+                mod = module_new(key, file_name);
                 /* fp closed by compile_and_execute() */
                 ret = compile_and_execute(fr, fp, file_name);
                 if (ret == ErrorVar) {

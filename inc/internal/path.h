@@ -5,7 +5,7 @@
 #include <stdio.h>
 
 /* path.c */
-extern void pop_path(FILE *fp);
+extern void pop_path(void);
 extern FILE *push_path(const char *filename);
 extern void reduce_pathname_in_place(char *path);
 extern enum result_t path_insert(const char *path);

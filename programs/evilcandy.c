@@ -174,12 +174,17 @@ er:
 }
 
 static int
-run_script(const char *filename, FILE *fp, struct options_t *opt)
+run_script(const char *filename, FILE *fp,
+           struct options_t *opt, bool close_on_compile)
 {
         Object *ex;
         Object *retval;
 
         ex = assemble(filename, fp, NULL);
+
+        if (fp != stdin && close_on_compile)
+                fclose(fp);
+
         if (!ex || ex == ErrorVar) {
                 retval = ex;
                 goto done_skip_ex;
@@ -370,8 +375,8 @@ main(int argc, char **argv)
                  * the top-level script named on the command line.
                  */
                 insert_opt_paths(&opt);
-                ret = run_script(opt.infile, fp, &opt);
-                pop_path(fp);
+                ret = run_script(opt.infile, fp, &opt, true);
+                pop_path();
         } else if (isatty(fileno(stdin))) {
                 insert_opt_paths(&opt);
                 gbl_set_interactive(true);
@@ -382,7 +387,7 @@ main(int argc, char **argv)
                  * but don't push file path.
                  */
                 insert_opt_paths(&opt);
-                ret = run_script("<stdin>", stdin, &opt);
+                ret = run_script("<stdin>", stdin, &opt, false);
         }
 
         end_program();

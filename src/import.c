@@ -74,6 +74,7 @@ compile_and_execute(Frame *fr, FILE *fp, const char *file_name)
         Object *xptr, *func, *ret;
 
         xptr = assemble(file_name, fp, NULL);
+        fclose(fp);
         if (!xptr || xptr == ErrorVar) {
                 if (!err_occurred()) {
                         err_setstr(RuntimeError,
@@ -190,14 +191,18 @@ evc_import(Frame *fr, const char *file_name)
         ret = ErrorVar;
 
         key = module_makekey(fp, file_name);
-        if (key == ErrorVar)
+        if (key == ErrorVar) {
+                fclose(fp);
                 goto out_pop_path;
+        }
 
         mod = module_cache_lookup(key);
         if (mod) {
+                fclose(fp);
                 ret = reimport(mod);
         } else {
                 mod = module_new(key);
+                /* fp closed by compile_and_execute() */
                 ret = compile_and_execute(fr, fp, file_name);
                 if (ret == ErrorVar) {
                         /* Don't save ErrorVar in mod. state will tell */
@@ -210,7 +215,7 @@ evc_import(Frame *fr, const char *file_name)
         VAR_DECR_REF(mod);
         VAR_DECR_REF(key);
 out_pop_path:
-        pop_path(fp);
+        pop_path();
         return ret;
 }
 

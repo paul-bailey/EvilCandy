@@ -204,7 +204,7 @@ push_path(const char *requested_file)
 }
 
 void
-pop_path(FILE *fp)
+pop_path(void)
 {
         Object *bc, *import_path;
 
@@ -244,6 +244,5 @@ pop_path(FILE *fp)
         }
         VAR_DECR_REF(import_path);
         VAR_DECR_REF(bc);
-        fclose(fp);
 }
 

@@ -142,9 +142,13 @@ location_unpack_one(const unsigned char *buf, size_t size,
  * location_unpack - Given @instruction_offset, find the location in @buf
  *                   containing the location info and put it in @loc
  *
- * Return: RES_OK or (likely due to a bug) RES_ERROR.
+ * Return: RES_OK or RES_ERROR.
  *
- * This does not raise an exception.
+ * This does not raise an exception.  RES_ERROR is likely due to a bug, but
+ * since we're used by debug.c, it so happens that users can do some
+ * egregious mischief on an exception's .call_trace attribute.  Therefore
+ * do not bug-trap anything, but also do not raise an exception.  Just
+ * return RES_ERROR quietly.
  *
  * Note: Not every instruction has a corresponding location saved.
  * If there is not a perfectly matching location to @instruction_offset,
@@ -158,7 +162,8 @@ location_unpack(const void *buf, size_t size, size_t instruction_offset,
         const unsigned char *end = &u8[size];
         struct location_t backup = { -1, -1 };
 
-        bug_on(instruction_offset > LOCATION_INSTR_MAX);
+        if (instruction_offset > LOCATION_INSTR_MAX)
+                return RES_ERROR;
 
         for (;;) {
                 unsigned char *endptr;

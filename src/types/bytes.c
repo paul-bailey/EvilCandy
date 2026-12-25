@@ -1445,7 +1445,7 @@ bytes_create_with_encoding(Object *val, int encoding)
 {
         if (!isvar_string(val)) {
                 err_setstr(TypeError,
-                        "bytes() cannot decode %s object", typestr(val));
+                        "bytes() cannot encode %s object", typestr(val));
                 return ErrorVar;
         }
 

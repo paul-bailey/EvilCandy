@@ -533,7 +533,7 @@ match_here_anywidth(Object *haystack, Object *needle, size_t idx)
 #undef TYPE
 
 #define STRING_HELPER(name_) name_##_32
-#define TYPE uint16_t
+#define TYPE uint32_t
 #include "string_include.c.h"
 #undef STRING_HELPER
 #undef TYPE

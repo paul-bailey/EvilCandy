@@ -45,6 +45,7 @@
 #include <evilcandy/global.h>
 #include <evilcandy/hash.h>
 #include <evilcandy/types/array.h>
+#include <evilcandy/types/bytes.h>
 #include <evilcandy/types/dict.h>
 #include <evilcandy/types/string.h>
 #include <evilcandy/types/tuple.h>
@@ -2972,23 +2973,100 @@ string_get_iter(Object *str)
  *                           API functions
  * *********************************************************************/
 
-/**
- * string_encode_utf8 - Get a UTF8-encoded C string from a string object
- * @str: String to encode
- * @size: (output) number of encoded bytes, minus the nulchar terminator.
- *        This could be different from strlen(result) if the result has
- *        embedded nulchars.
- *
- * Return: nulchar-terminated UTF8-encoded C string.
- */
-char *
-string_encode_utf8(Object *str, size_t *size)
+static enum result_t
+string_encode_helper(Object *str, int encoding,
+                     unsigned char **buffer, size_t *size)
 {
-        /* XXX: if @str has invalid utf8, is this a bug or error? */
+        size_t n, i;
+        unsigned char *buf;
+        long max;
+
         bug_on(!isvar_string(str));
-        return string_encode_points_utf8(string_data(str),
-                                         string_width(str),
-                                         seqvar_size(str), size, NULL);
+
+        if (seqvar_size(str) == 0) {
+                n = 0;
+                goto makebuf;
+        }
+
+        if (string_isascii(str)) {
+                /*
+                 * No currently supported codec requires ASCII text to
+                 * be encoded.
+                 */
+                buf = (unsigned char *)ememdup(string_cstring(str),
+                                               string_nbytes(str));
+                if (size)
+                        *size = string_nbytes(str);
+                *buffer = buf;
+                return RES_OK;
+        }
+
+        switch (encoding) {
+        case CODEC_UTF8:
+                *buffer = (unsigned char *)string_encode_points_utf8(
+                                string_data(str), string_width(str),
+                                seqvar_size(str), size, NULL);
+                return RES_OK;
+
+        case CODEC_ASCII:
+                /*
+                 * XXX: String is not ASCII, so isn't this
+                 * guaranteed to fail?
+                 */
+                max = 127;
+                break;
+        case CODEC_LATIN1:
+                max = 255;
+                break;
+        default:
+                bug();
+                return RES_ERROR;
+        }
+
+        /* 1-wide, ASCII or Latin-1 */
+        n = seqvar_size(str);
+        bug_on(!n);
+
+        /*
+         * +1 to nulchar terminate it, since we don't know what the
+         * caller will do with this data.
+         */
+makebuf:
+        buf = emalloc(n + 1);
+        for (i = 0; i < n; i++) {
+                long ord = string_getidx(str, i);
+                bug_on(ord < 0);
+                if (ord > max) {
+                        err_ord(encoding, ord);
+                        efree(buf);
+                        return RES_ERROR;
+                }
+                buf[i] = ord;
+        }
+        buf[n] = 0;
+
+        if (size)
+                *size = n;
+        *buffer = buf;
+        return RES_OK;
+}
+
+/**
+ * string_encode - Encode a string object into a bytes object
+ * @str:  String to encode
+ * @encoding: a CODEC_XXX enumeration
+ *
+ * Return: Encoded bytes object or ErrorVar if there was an error.
+ */
+Object *
+string_encode(Object *str, int encoding)
+{
+        size_t size;
+        unsigned char *buf;
+
+        if (string_encode_helper(str, encoding, &buf, &size) == RES_ERROR)
+                return ErrorVar;
+        return bytesvar_nocopy(buf, size);
 }
 
 /**

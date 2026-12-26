@@ -1171,7 +1171,7 @@ text_write(struct textfile_t *txt, Object *so)
         ssize_t nwritten;
         Object *arg, *result;
 
-        arg = bytesvar_from_string(so, txt->ft_codec);
+        arg = string_encode(so, txt->ft_codec);
         if (arg == ErrorVar)
                 return -1;
 

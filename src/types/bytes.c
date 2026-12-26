@@ -372,67 +372,6 @@ bytesvar_new_sg(size_t size, ...)
 }
 
 /**
- * bytesvar_from_string - Encode a string into a bytes object
- * @str: String to encode
- * @encoding: Encoding to use, a CODEC_XXX enum
- *
- * Return: The encoded bytes object or ErrorVar if error.
- */
-Object *
-bytesvar_from_string(Object *str, int encoding)
-{
-        long max;
-        size_t n, i;
-        unsigned char *buf;
-
-        bug_on(!isvar_string(str));
-
-        if (seqvar_size(str) == 0)
-                return gbl_new_empty_bytes();
-
-        /*
-         * XXX: This makes more sense if it just calls a function in
-         * string.c which puts together the byte array and then calls
-         * bytesvar_new().
-         */
-        switch (encoding) {
-        case CODEC_UTF8:
-                buf = (unsigned char *)string_encode_utf8(str, &n);
-                goto done;
-
-        case CODEC_ASCII:
-                max = 127;
-                break;
-        case CODEC_LATIN1:
-                max = 255;
-                break;
-        default:
-                bug();
-                return ErrorVar;
-        }
-
-        /* 1-wide, ascii or latin-1 */
-        n = seqvar_size(str);
-        bug_on(!n);
-        buf = emalloc(n);
-        for (i = 0; i < n; i++) {
-                long ord = string_ord(str, i);
-                bug_on(ord < 0);
-                if (ord > max) {
-                        err_ord(encoding, ord);
-                        goto err;
-                }
-                buf[i] = ord;
-        }
-done:
-        return bytesvar_newf(buf, n, 0);
-
-err:
-        efree(buf);
-        return ErrorVar;
-}
-
-/**
  * bytesvar_from_source - Like bytesvar_new, except input has not been
  *                        parsed yet
  * @src: C string as written from source.  Contains leading 'b' or 'B'
@@ -1477,7 +1416,7 @@ bytes_create_with_encoding(Object *val, int encoding)
                 return ErrorVar;
         }
 
-        return bytesvar_from_string(val, encoding);
+        return string_encode(val, encoding);
 }
 
 static Object *

@@ -22,7 +22,6 @@ extern Object *string_cat(Object *romeo, Object *juliet);
 extern size_t string_slide(Object *str, Object *sep, size_t startpos);
 extern bool string_chr(Object *str, long pt);
 extern ssize_t string_search(Object *haystack, Object *needle, size_t startpos);
-extern char *string_encode_utf8(Object *str, size_t *size);
-
+extern Object *string_encode(Object *str, int encoding);
 
 #endif /* EVILCANDY_TYPES_STRING_H */

@@ -6,6 +6,7 @@
 #include <ctype.h>
 #include <string.h>
 #include <stdarg.h>
+#include <limits.h>
 
 /**
  * x2bin - interpret a hex char
@@ -17,16 +18,26 @@
 int
 x2bin(int c)
 {
-        if (isdigit(c))
-                return c - '0';
-        else if (isxdigit(c))
-                return toupper(c) - ('A' - 10);
+        if ((unsigned)c < 128) {
+                if (isdigit(c))
+                        return c - '0';
+                else if (isxdigit(c))
+                        return toupper(c) - ('A' - 10);
+        }
         return -1;
 }
 
 /**
  * evc_sprintf - Similar to snprintf, but make sure there's a nullchar
  *               termination, so long as @bufsize >= 1;
+ *
+ * Some implmentations of snprintf do this, and some do not.  We play it
+ * safe here, if a little slow.
+ *
+ * Return: Number of bytes written into buf.  The implementation is like
+ * snprintf, but the return value is like sprintf.  Formatting errors
+ * (anything that would cause standard sprintf to return -1) will result
+ * in 0 being returned here.
  */
 ssize_t
 evc_sprintf(char *buf, size_t bufsize, const char *fmt, ...)
@@ -46,6 +57,12 @@ evc_sprintf(char *buf, size_t bufsize, const char *fmt, ...)
         va_end(ap);
         if (buf[bufsize-1] != '\0')
                 buf[bufsize-1] = '\0';
+        if (ret < 0) {
+                buf[0] = '\0';
+                return 0;
+        }
+        if ((size_t)ret >= bufsize)
+                ret = bufsize - 1;
         return ret;
 }
 
@@ -53,11 +70,20 @@ evc_sprintf(char *buf, size_t bufsize, const char *fmt, ...)
 char *
 strrstr(const char *haystack, const char *needle)
 {
-        size_t nlen = strlen(needle);
-        const char *end = &haystack[strlen(haystack) - nlen];
+        size_t nlen, hlen;
+        const char *end;
+
+        nlen = strlen(needle);
+        hlen = strlen(haystack);
+        if (nlen > hlen)
+                return NULL;
+
+        end = &haystack[hlen - nlen];
         while (end >= haystack) {
                 if (!memcmp(end, needle, nlen))
                         return (char *)end;
+                if (end == haystack)
+                        break;
                 end--;
         }
         return NULL;
@@ -72,7 +98,7 @@ strrstr(const char *haystack, const char *needle)
 char *
 strchrnul(const char *s, int c)
 {
-        while (*s != '\0' && *s != c)
+        while (*s != '\0' && *s != (char)c)
                 s++;
         return (char *)s;
 }
@@ -109,9 +135,12 @@ size_t
 strrspn(const char *s, const char *charset, const char *end)
 {
         const char *end_save = end;
-        while (end >= s && strchr(charset, *end))
+        while (end >= s && strchr(charset, *end)) {
+                if (end == s)
+                        return (size_t)(end_save - end) + 1;
                 end--;
-        return end_save - end;
+        }
+        return (size_t)(end_save - end);
 }
 #endif /* HAVE_STRRSPN */
 
@@ -129,7 +158,10 @@ strchr_nonnull(const char *charset, int c)
         return NULL;
 }
 
-/* FIXME: Need a width arg */
+/*
+ * FIXME: Need a width arg, otherwise it is only useful for
+ * bytes types, not string types.
+ */
 /**
  * memcount - Count the non-overlapping occurrances of @needle within
  *            @haystack.
@@ -137,12 +169,14 @@ strchr_nonnull(const char *charset, int c)
  * @hlen:     Length of @haystack
  * @needle:   Data to compare sub-buffers of @haystack against
  * @nlen:     Length of @needle
+ *
+ * Return: count, or -1 if an integer overflow would occur.
  */
 int
 memcount(const void *haystack, size_t hlen,
          const void *needle, size_t nlen)
 {
-        int count = 0;
+        size_t count = 0;
         size_t i;
         if (nlen == 1) {
                 /*
@@ -156,9 +190,9 @@ memcount(const void *haystack, size_t hlen,
                         if (p8[i] == c)
                                 count++;
                 }
-        } else if (nlen > hlen && hlen > 0) {
+        } else if (hlen >= nlen && nlen > 0) {
                 i = 0;
-                while (i + nlen < hlen) {
+                while (i <= hlen - nlen) {
                         if (!memcmp(voidp_add(haystack, i), needle, nlen)) {
                                 count++;
                                 i += nlen;
@@ -167,6 +201,8 @@ memcount(const void *haystack, size_t hlen,
                         }
                 }
         }
+        if (count > INT_MAX)
+                return -1;
         return count;
 }
 
@@ -176,6 +212,9 @@ memcount(const void *haystack, size_t hlen,
  *
  * This is a Gnu extension, so a better version than this will likely
  * be linked instead.
+ *
+ * Return value is NULL if hlen or nlen is zero; this matches my Darwin
+ * implementation, but alas it does not match GNU implementation.
  */
 void *
 memmem(const void *haystack, size_t hlen,
@@ -184,7 +223,7 @@ memmem(const void *haystack, size_t hlen,
         if (!nlen)
                 return NULL;
 
-        while (hlen > nlen) {
+        while (hlen >= nlen) {
                 if (!memcmp(haystack, needle, nlen))
                         return (void *)haystack;
                 hlen--;
@@ -203,13 +242,15 @@ memrmem(const void *haystack, size_t hlen,
         const void *needle, size_t nlen)
 {
         const void *end;
-        if (!nlen)
+        if (!nlen || nlen > hlen)
                 return NULL;
 
         end = voidp_add(haystack, hlen - nlen);
         while (end >= haystack) {
                 if (!memcmp(end, needle, nlen))
                         return (void *)end;
+                if (end == haystack)
+                        break;
                 voidp_decr(&end);
         }
         return NULL;
@@ -246,8 +287,8 @@ char *
 slide(const char *src, const char *sep)
 {
         int c;
-        while ((c = *src) != '\0' && isspace(c)
-                        && (!sep || strchr(sep, c) != NULL)) {
+        while ((c = *src) != '\0' &&
+               (isspace(c & 0xffu) || (sep && strchr(sep, c) != NULL))) {
                 src++;
         }
         return (char *)src;
@@ -262,13 +303,19 @@ slide(const char *src, const char *sep)
 # error "Cannot support value for sizeof(long)"
 #endif
 
-bool
-mem_is_ascii(const void *p, size_t size)
+/*
+ * MUST be bigger than ALIGN.
+ * SHOULD be much much bigger than ALIGN.
+*/
+enum { MEMISASCII_BIG = 256 };
+
+/* Optimized version for big arrays */
+static bool
+mem_is_ascii_big(const void *p, size_t size)
 {
         const void *tmp_end, *true_end;
         size_t tlen;
 
-        /* XXX: awfully involved, only faster if @size is very long */
         true_end = voidp_add(p, size);
         tlen = (size_t)p;
         tlen &= (ALIGN - 1);
@@ -285,9 +332,13 @@ mem_is_ascii(const void *p, size_t size)
                 voidp_incr(&p);
         }
 
+        /*
+         * tmp_end should still be above p, due to check
+         * made in mem_is_ascii() below.
+         */
         tmp_end = voidp_add(true_end, -ALIGN);
         while (p < tmp_end) {
-                if ((*(unsigned long *)p & ASCIILONG) != 0)
+                if ((*((unsigned long *)p) & ASCIILONG) != 0)
                         return false;
                 p = voidp_add(p, ALIGN);
         }
@@ -296,6 +347,22 @@ mem_is_ascii(const void *p, size_t size)
                 if ((*(unsigned char *)p & 0x80) != 0)
                         return false;
                 voidp_incr(&p);
+        }
+        return true;
+}
+
+bool
+mem_is_ascii(const void *p, size_t size)
+{
+        const unsigned char *u8 = (unsigned char *)p;
+        size_t i;
+
+        if (size > MEMISASCII_BIG)
+                return mem_is_ascii_big(p, size);
+
+        for (i = 0; i < size; i++) {
+                if (u8[i] > 127)
+                        return false;
         }
         return true;
 }

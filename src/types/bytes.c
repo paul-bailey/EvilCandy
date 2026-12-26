@@ -532,6 +532,11 @@ do_bytes_count(Frame *fr)
                 count = memcount(haystack, hlen, &v, 1);
         }
 
+        if (count == -1) {
+                err_setstr(ValueError, "count() value overflow");
+                return ErrorVar;
+        }
+
         return intvar_new(count);
 }
 

@@ -1168,48 +1168,13 @@ text_write(struct textfile_t *txt, Object *so)
          * FIXME: The whole point is to use a buffer to reduce
          * the system write() calls.
          */
-        const void *data;
-        ssize_t size, nwritten;
+        ssize_t nwritten;
         Object *arg, *result;
 
-        switch (txt->ft_codec) {
-        case CODEC_ASCII:
-                if (!string_isascii(so)) {
-                        err_setstr(ValueError,
-                          "Cannot write non-ascii string to ascii file");
-                        return -1;
-                }
-                data = string_cstring(so);
-                size = string_nbytes(so);
-                break;
-
-        case CODEC_UTF8:
-                data = string_cstring(so);
-                size = string_nbytes(so);
-                break;
-
-        case CODEC_LATIN1:
-                /*
-                 * FIXME: Will change so that string_data() doesn't work
-                 * here, because .s_unicode will become 32-bits wide.
-                 * See issue #79.  We'll need to encode into bytes type
-                 * and get that object's data, so bytesvar_new() below
-                 * will have to be specific to above cases.
-                 */
-                if (string_width(so) > 1) {
-                        err_setstr(ValueError,
-                                "Unicode points too big for Latin1");
-                        return -1;
-                }
-                data = string_data(so);
-                size = seqvar_size(so);
-                break;
-
-        default:
-                bug();
+        arg = bytesvar_from_string(so, txt->ft_codec);
+        if (arg == ErrorVar)
                 return -1;
-        }
-        arg = bytesvar_new(data, size);
+
         result = file_call_1arg(txt->ft_raw, STRCONST_ID(write), arg);
         VAR_DECR_REF(arg);
         if (result == ErrorVar)

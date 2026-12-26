@@ -6,6 +6,7 @@
  */
 #include <evilcandy/string_writer.h>
 #include <evilcandy/debug.h>
+#include <evilcandy/err.h>
 #include <evilcandy/ewrappers.h>
 #include <lib/helpers.h>
 #include <string.h>
@@ -96,7 +97,7 @@ string_writer_get_ascii(struct string_writer_t *wr,
 void
 string_writer_append(struct string_writer_t *wr, unsigned long c)
 {
-        enum { STR_REALLOC_SIZE = 64 };
+        enum { STR_INIT_SIZE = 64 };
 
         if (c > wr->maxchr) {
                 /*
@@ -144,7 +145,41 @@ string_writer_append(struct string_writer_t *wr, unsigned long c)
         bug_on(c > wr->maxchr);
 
         if (wr->pos + wr->width > wr->n_alloc) {
-                wr->n_alloc += STR_REALLOC_SIZE * wr->width;
+                if (!wr->n_alloc) {
+                        /* Initial character */
+                        bug_on(wr->p.p != NULL);
+                        wr->n_alloc = STR_INIT_SIZE * wr->width;
+                } else {
+                        size_t nr_alloc = wr->n_alloc;
+                        /*
+                         * Need to grow.
+                         *
+                         * In most cases we expect not to get here, because the
+                         * majority of strings are small, like dictionary keys
+                         * or class attribute names.
+                         */
+
+                        /*
+                         * Make sure below multiplication is meaningful.  We
+                         * could have been called AFTER a previous call to
+                         * string_writer_get_ascii() but BEFURE
+                         * string_writer_finish().
+                         */
+                        if (nr_alloc < STR_INIT_SIZE)
+                                nr_alloc = STR_INIT_SIZE;
+                        /*
+                         * Multiply by 1.5, not 2: we still have amortization
+                         * but not so much trailing space as with x2, which
+                         * matters if the string becomes enormous.  We don't
+                         * want to overdo it with temporary unused real estate.
+                         */
+                        nr_alloc = nr_alloc + nr_alloc / 2;
+
+                        /* If new grow size exceeds size_t length, just die */
+                        if (nr_alloc < wr->n_alloc)
+                                fail("allocation grow size exceeds size_t");
+                        wr->n_alloc = nr_alloc;
+                }
                 wr->p.p = erealloc(wr->p.p, wr->n_alloc);
         }
 
@@ -315,6 +350,7 @@ string_writer_destroy(struct string_writer_t *wr)
         if (wr->p.p != NULL)
                 efree(wr->p.p);
         wr->pos = wr->pos_i = wr->n_alloc = 0;
+        wr->p.p = NULL;
 }
 
 

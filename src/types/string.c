@@ -2992,82 +2992,53 @@ string_get_iter(Object *str)
  *                           API functions
  * *********************************************************************/
 
-static enum result_t
-string_encode_helper(Object *str, int encoding,
-                     unsigned char **buffer, size_t *size)
+static Object *
+string_err_ord(int codec)
 {
-        size_t n, i;
-        unsigned char *buf;
-        long max;
-
-        bug_on(!isvar_string(str));
-
-        if (seqvar_size(str) == 0) {
-                n = 0;
-                goto makebuf;
-        }
-
-        if (string_isascii(str)) {
-                /*
-                 * No currently supported codec requires ASCII text to
-                 * be encoded.
-                 */
-                buf = (unsigned char *)ememdup(string_cstring(str),
-                                               string_nbytes(str));
-                if (size)
-                        *size = string_nbytes(str);
-                *buffer = buf;
-                return RES_OK;
-        }
-
-        switch (encoding) {
-        case CODEC_UTF8:
-                *buffer = (unsigned char *)string_encode_points_utf8(
-                                string_data(str), string_width(str),
-                                seqvar_size(str), size, NULL);
-                return RES_OK;
-
-        case CODEC_ASCII:
-                /*
-                 * XXX: String is not ASCII, so isn't this
-                 * guaranteed to fail?
-                 */
-                max = 127;
-                break;
-        case CODEC_LATIN1:
-                max = 255;
-                break;
-        default:
-                bug();
-                return RES_ERROR;
-        }
-
-        /* 1-wide, ASCII or Latin-1 */
-        n = seqvar_size(str);
-        bug_on(!n);
-
         /*
-         * +1 to nulchar terminate it, since we don't know what the
-         * caller will do with this data.
+         * XXX: We're already in an error state, so maybe immitate Python
+         * and seek the first out-of-range Unicode point for the message.
          */
-makebuf:
-        buf = emalloc(n + 1);
-        for (i = 0; i < n; i++) {
-                long ord = string_getidx(str, i);
-                bug_on(ord < 0);
-                if (ord > max) {
-                        err_ord(encoding, ord);
-                        efree(buf);
-                        return RES_ERROR;
-                }
-                buf[i] = ord;
-        }
-        buf[n] = 0;
+        char codecbuf[16];
+        if (codec >= 0)
+                codec_str(codec, codecbuf, sizeof(codecbuf));
+        err_setstr(ValueError, "Cannot encode as %s: ordinal out of range",
+                   codecbuf);
+        return ErrorVar;
+}
 
-        if (size)
-                *size = n;
-        *buffer = buf;
-        return RES_OK;
+static Object *
+string_encode_utf8(Object *str)
+{
+        /*
+         * TODO: In the future, .s_utf8 may be an on-demand thing, so we'd
+         * instead have something like:
+         *
+         *      size_t size;
+         *      void *buf = string_encode_points_utf8(
+         *                      string_data(str), string_width(str),
+         *                      seqvar_size(str), &size, NULL);
+         *      return bytesvar_new(buf, size);
+         */
+        return bytesvar_new((const unsigned char *)string_cstring(str),
+                            string_nbytes(str));
+}
+
+static Object *
+string_encode_latin1(Object *str)
+{
+        if (string_width(str) > 1)
+                return string_err_ord(CODEC_LATIN1);
+        return bytesvar_new(string_data(str), seqvar_size(str));
+}
+
+static Object *
+string_encode_ascii(Object *str)
+{
+        if (!string_isascii(str))
+                return string_err_ord(CODEC_ASCII);
+        return bytesvar_new((const unsigned char *)string_cstring(str),
+                            string_nbytes(str));
 }
 
 /**
@@ -3080,12 +3051,25 @@ makebuf:
 Object *
 string_encode(Object *str, int encoding)
 {
-        size_t size;
-        unsigned char *buf;
+        static Object *(*codec_func_tbl[N_CODEC])(Object *) = {
+                [CODEC_ASCII] = string_encode_ascii,
+                [CODEC_LATIN1] = string_encode_latin1,
+                [CODEC_UTF8] = string_encode_utf8,
+        };
 
-        if (string_encode_helper(str, encoding, &buf, &size) == RES_ERROR)
+        if (seqvar_size(str) == 0) {
+                unsigned char *buf = emalloc(1);
+                return bytesvar_nocopy(buf, 0);
+        }
+
+        bug_on((unsigned)encoding >= N_CODEC);
+        if (codec_func_tbl[encoding] == NULL) {
+                /* XXX: Get codec name */
+                err_setstr(NotImplementedError, "codec not supported");
                 return ErrorVar;
-        return bytesvar_nocopy(buf, size);
+        }
+
+        return codec_func_tbl[encoding](str);
 }
 
 /**

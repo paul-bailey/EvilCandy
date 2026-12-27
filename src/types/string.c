@@ -207,10 +207,10 @@ string_encode_points_utf8(void *points, size_t width, size_t len,
                         continue;
                 }
                 ascii = 0;
-                if (point < 0x7ff) {
+                if (point <= 0x7ff) {
                         buffer_putc(&buf, 0xc0 | (point >> 6));
                         buffer_putc(&buf, 0x80 | (point & 0x3f));
-                } else if (point < 0xffff) {
+                } else if (point <= 0xffff) {
                         buffer_putc(&buf, 0xe0 | (point >> 12));
                         buffer_putc(&buf, 0x80 | ((point >> 6) & 0x3f));
                         buffer_putc(&buf, 0x80 | (point & 0x3f));

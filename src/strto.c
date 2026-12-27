@@ -1,5 +1,5 @@
 /*
- * str2enum.c - It would be in helpers.c, except it's more project-specific.
+ * strto.c - String to something something code
  */
 #include <evilcandy/strto.h>
 #include <evilcandy/string_reader.h>
@@ -53,13 +53,16 @@ enum result_t
 evc_strtol(const char *s, char **endptr, int base, long long *v)
 {
         char *ep2;
-        long long sign, res;
+        long long sign;
+        unsigned long long res;
 
         s = slide(s, NULL);
         if (*s == '-') {
                 sign = -1LL;
                 s++;
         } else {
+                if (*s == '+')
+                        s++;
                 sign = 1LL;
         }
 
@@ -110,7 +113,7 @@ evc_strtol(const char *s, char **endptr, int base, long long *v)
                 return RES_ERROR;
         }
 
-        *v = res * sign;
+        *v = (long long)(sign < 0 ? 0ULL - res : res);
         if (endptr)
                 *endptr = ep2;
         return RES_OK;
@@ -225,6 +228,10 @@ strtod_scanonly(const char *s, int *may_be_int)
         struct string_reader_t rd;
         ssize_t nscanned;
 
+        /*
+         * FIXME: See where used by tokenizer, and how implemented
+         * in string_reader.h.  There's a hidden quadratic cost.
+         */
         string_reader_init_cstring(&rd, s);
         /*
          * FIXME: We're assuming this is called from tokenizer, hence
@@ -335,6 +342,7 @@ string_toll(Object *str, int base, size_t *pos, long long *reslt)
         size_t hdrpos, startpos, len;
         long c;
         char *endptr;
+        enum result_t res;
 
         startpos = *pos;
         string_reader_init(&rd, str, startpos);
@@ -362,11 +370,16 @@ string_toll(Object *str, int base, size_t *pos, long long *reslt)
                 bug_on(c < 0 || c > 127);
                 buffer_putc(&b, c);
         }
-        /* XXX: the '0o' header will result in an error here */
-        if (evc_strtol(b.s, &endptr, base, reslt) == RES_ERROR)
+        res = evc_strtol(b.s, &endptr, base, reslt);
+        if (res == RES_ERROR) {
+                buffer_free(&b);
                 return RES_ERROR;
-        if (*endptr != '\0') /* XXX: Error, or bug? */
+        }
+        if (*endptr != '\0') { /* XXX: Error, or bug? */
+                buffer_free(&b);
                 return RES_ERROR;
+        }
+        buffer_free(&b);
         return RES_OK;
 }
 

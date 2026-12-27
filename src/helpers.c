@@ -66,9 +66,8 @@ evc_sprintf(char *buf, size_t bufsize, const char *fmt, ...)
         return ret;
 }
 
-#ifndef HAVE_STRRSTR
 char *
-strrstr(const char *haystack, const char *needle)
+evc_fallback_strrstr(const char *haystack, const char *needle)
 {
         size_t nlen, hlen;
         const char *end;
@@ -88,26 +87,22 @@ strrstr(const char *haystack, const char *needle)
         }
         return NULL;
 }
-#endif /* HAVE_STRRSTR */
 
 /*
  * So the compiler sez to me one day, 'Hey, we support this, but we used
  * to not, so I'm just gonna warn you anyway, ok buddy?'...
  */
-#ifndef HAVE_STRCHRNUL
 char *
-strchrnul(const char *s, int c)
+evc_fallback_strchrnul(const char *s, int c)
 {
         while (*s != '\0' && *s != (char)c)
                 s++;
         return (char *)s;
 }
-#endif
 
-#ifndef HAVE_STRRCHRNUL
 /* Amazinglly, this is not in every C library */
 char *
-strrchrnul(const char *s, int c)
+evc_fallback_strrchrnul(const char *s, int c)
 {
         const char *ret = NULL;
         while (*s != '\0') {
@@ -117,11 +112,9 @@ strrchrnul(const char *s, int c)
         }
         return ret ? (char *)ret : (char *)s;
 }
-#endif /* HAVE_STRRCHRNUL */
 
-#ifndef HAVE_STRRSPN
 /*
- * strrspn - Like strspn, but from the right
+ * {evc_fallback_}strrspn - Like strspn, but from the right
  * @s:          Input string
  * @charset:    Characters to filter
  * @end:        Pointer to last character in @s before the nullchar
@@ -132,7 +125,7 @@ strrchrnul(const char *s, int c)
  * Return: Number of characters spanned.
  */
 size_t
-strrspn(const char *s, const char *charset, const char *end)
+evc_fallback_strrspn(const char *s, const char *charset, const char *end)
 {
         const char *end_save = end;
         while (end >= s && strchr(charset, *end)) {
@@ -142,7 +135,6 @@ strrspn(const char *s, const char *charset, const char *end)
         }
         return (size_t)(end_save - end);
 }
-#endif /* HAVE_STRRSPN */
 
 /**
  * srchr_nonnull - Like  strchr but return NULL if c is '\0'
@@ -206,9 +198,8 @@ memcount(const void *haystack, size_t hlen,
         return count;
 }
 
-#ifndef HAVE_MEMMEM
 /**
- * memmem - Like strstr, but for any kind of data
+ * {evc_fallback_}memmem - Like strstr, but for any kind of data
  *
  * This is a Gnu extension, so a better version than this will likely
  * be linked instead.
@@ -217,8 +208,8 @@ memcount(const void *haystack, size_t hlen,
  * implementation, but alas it does not match GNU implementation.
  */
 void *
-memmem(const void *haystack, size_t hlen,
-       const void *needle, size_t nlen)
+evc_fallback_memmem(const void *haystack, size_t hlen,
+                    const void *needle, size_t nlen)
 {
         if (!nlen)
                 return NULL;
@@ -231,14 +222,12 @@ memmem(const void *haystack, size_t hlen,
         }
         return NULL;
 }
-#endif /* HAVE_MEMMEM */
 
-#ifndef HAVE_MEMRMEM
 /**
- * memrmem - Like memmem, but from the right
+ * {evc_fallback_}memrmem - Like memmem, but from the right
  */
 void *
-memrmem(const void *haystack, size_t hlen,
+evc_fallback_memrmem(const void *haystack, size_t hlen,
         const void *needle, size_t nlen)
 {
         const void *end;
@@ -255,7 +244,6 @@ memrmem(const void *haystack, size_t hlen,
         }
         return NULL;
 }
-#endif /* HAVE_MEMRMEM */
 
 /**
  * bit_count64 - Count the number of '1' bits in a 64-bit datum

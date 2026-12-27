@@ -4,29 +4,42 @@
 #include <evilcandy/config.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h> /*< recommended BEFORE using below alias macros */
 #include <sys/types.h>
 #include <stdbool.h>
 
 /* helpers.c */
-#ifndef HAVE_STRRSTR
-extern char *strrstr(const char *haystack, const char *needle);
+extern char *evc_fallback_strrstr(const char *haystack, const char *needle);
+#if !defined(HAVE_STRRSTR) || !HAVE_DECL_STRRSTR
+# define strrstr evc_fallback_strrstr
 #endif
-#ifndef HAVE_STRRSPN
-extern size_t strrspn(const char *s, const char *charset, const char *end);
+
+extern size_t evc_fallback_strrspn(const char *s, const char *charset,
+                                   const char *end);
+#if !defined(HAVE_STRRSPN) || !HAVE_DECL_STRRSPN
+# define strrspn evc_fallback_strrspn
 #endif
-#ifndef HAVE_STRCHRNUL
-extern char *strchrnul(const char *s, int c);
+
+extern char *evc_fallback_strchrnul(const char *s, int c);
+#if !defined(HAVE_STRCHRNUL) || !HAVE_DECL_STRCHRNUL
+# define strchrnul evc_fallback_strchrnul
 #endif
-#ifndef HAVE_STRRCHRNUL
-extern char *strrchrnul(const char *s, int c);
+
+extern char *evc_fallback_strrchrnul(const char *s, int c);
+#if !defined(HAVE_STRRCHRNUL) || !HAVE_DECL_STRRCHRNUL
+# define strrchrnul evc_fallback_strrchrnul
 #endif
-#ifndef HAVE_MEMMEM
-extern void *memmem(const void *haystack, size_t hlen,
-                    const void *needle, size_t nlen);
+
+extern void *evc_fallback_memmem(const void *haystack, size_t hlen,
+                                 const void *needle, size_t nlen);
+#if !defined(HAVE_MEMMEM) || !HAVE_DECL_MEMMEM
+# define memmem evc_fallback_memmem
 #endif
-#ifndef HAVE_MEMRMEM
-extern void *memrmem(const void *haystack, size_t hlen,
-                     const void *needle, size_t nlen);
+
+extern void *evc_fallback_memrmem(const void *haystack, size_t hlen,
+                                  const void *needle, size_t nlen);
+#if !defined(HAVE_MEMRMEM) || !HAVE_DECL_MEMRMEM
+# define memrmem evc_fallback_memrmem
 #endif
 
 #define ASCII_WS_CHARS " \t\r\n\v\f"

@@ -169,6 +169,12 @@ static const char *RUNTIME_ERROR_SNIPPETS[] = {
          */
         "(function(**kw) {} )(a=1, a=2);",
 
+        /* gh issue #81: empty needles are not found in bytes objects. */
+        "b'abc'.index(b'');",
+        "b'abc'.rindex(b'');",
+        "b''.index(b'');",
+        "b''.rindex(b'');",
+
         /* argument and call errors */
         "length();",
         "length(1, 2);",
@@ -210,6 +216,40 @@ static const char *RUNTIME_GOOD_SNIPPETS[] = {
          */
         /* non-string keys were not matching properly in dict.c */
         "let a = {b'abcd': 1}; let b = a[b'abcd'];",
+
+        /*
+         * gh issue #81: system memmem() could select different empty-needle
+         * semantics.  Keep replacement cases in this subprocess harness so
+         * a regression fails on timeout rather than hanging the test suite.
+         */
+        "if (!(b'abc'.replace(b'', b'x') == b'abc')) throw RuntimeError('empty-old replacement changed input');",
+        "if (!(b'abc'.replace(b'', b'') == b'abc')) throw RuntimeError('empty replacement changed input');",
+        "if (!(b''.replace(b'', b'x') == b'')) throw RuntimeError('empty-input replacement changed input');",
+        "if (!(b''.replace(b'', b'') == b'')) throw RuntimeError('empty replacement changed empty input');",
+
+        "for c in [\n"
+        "    (b'', b'', -1, -1),\n"
+        "    (b'', b'a', -1, -1),\n"
+        "    (b'abc', b'', -1, -1),\n"
+        "    (b'ab', b'abc', -1, -1),\n"
+        "    (b'abc', b'z', -1, -1),\n"
+        "    (b'abc', b'abc', 0, 0),\n"
+        "    (b'ababa', b'aba', 0, 2),\n"
+        "    (b'a\\x00ba\\x00b', b'\\x00b', 1, 4)\n"
+        "] {\n"
+        "    if (c[0].find(c[1]) != c[2])\n"
+        "        throw RuntimeError('bytes.find regression #81');\n"
+        "    if (c[0].rfind(c[1]) != c[3])\n"
+        "        throw RuntimeError('bytes.rfind regression #81');\n"
+        "    if ((c[1] in c[0]) != (c[2] >= 0))\n"
+        "        throw RuntimeError('bytes membership regression #81');\n"
+        "    if (c[2] >= 0) {\n"
+        "        if (c[0].index(c[1]) != c[2])\n"
+        "            throw RuntimeError('bytes.index regression #81');\n"
+        "        if (c[0].rindex(c[1]) != c[3])\n"
+        "            throw RuntimeError('bytes.rindex regression #81');\n"
+        "    }\n"
+        "}\n",
 
         /* an incorrect fix to issue #55 caused these regressions */
         "if (1) string('1'); else string('2');",

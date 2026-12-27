@@ -30,17 +30,11 @@ extern char *evc_fallback_strrchrnul(const char *s, int c);
 # define strrchrnul evc_fallback_strrchrnul
 #endif
 
-extern void *evc_fallback_memmem(const void *haystack, size_t hlen,
-                                 const void *needle, size_t nlen);
-#if !defined(HAVE_MEMMEM) || !HAVE_DECL_MEMMEM
-# define memmem evc_fallback_memmem
-#endif
-
-extern void *evc_fallback_memrmem(const void *haystack, size_t hlen,
-                                  const void *needle, size_t nlen);
-#if !defined(HAVE_MEMRMEM) || !HAVE_DECL_MEMRMEM
-# define memrmem evc_fallback_memrmem
-#endif
+/* Call these directly. DO NOT call memmem or memrmem */
+extern void *evc_memmem(const void *haystack, size_t hlen,
+                        const void *needle, size_t nlen);
+extern void *evc_memrmem(const void *haystack, size_t hlen,
+                         const void *needle, size_t nlen);
 
 #define ASCII_WS_CHARS " \t\r\n\v\f"
 #define ASCII_NWS_CHARS 6

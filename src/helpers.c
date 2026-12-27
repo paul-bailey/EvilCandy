@@ -199,17 +199,20 @@ memcount(const void *haystack, size_t hlen,
 }
 
 /**
- * {evc_fallback_}memmem - Like strstr, but for any kind of data
+ * evc_memmem - Like strstr, but for any kind of data
  *
- * This is a Gnu extension, so a better version than this will likely
- * be linked instead.
+ *              Portability warning!!
+ * This does not alias to system memmem.  It seems that Gnu's
+ * implementation and BSD/Darwin's implementation have different
+ * return values for cases of zero-length needles/haystacks.  So
+ * only call evc_memmem or evc_memrmem, never memmem or memrmem.
  *
  * Return value is NULL if hlen or nlen is zero; this matches my Darwin
  * implementation, but alas it does not match GNU implementation.
  */
 void *
-evc_fallback_memmem(const void *haystack, size_t hlen,
-                    const void *needle, size_t nlen)
+evc_memmem(const void *haystack, size_t hlen,
+           const void *needle, size_t nlen)
 {
         if (!nlen)
                 return NULL;
@@ -224,11 +227,11 @@ evc_fallback_memmem(const void *haystack, size_t hlen,
 }
 
 /**
- * {evc_fallback_}memrmem - Like memmem, but from the right
+ * evc_memrmem - Like evc_memmem, but from the right
  */
 void *
-evc_fallback_memrmem(const void *haystack, size_t hlen,
-        const void *needle, size_t nlen)
+evc_memrmem(const void *haystack, size_t hlen,
+            const void *needle, size_t nlen)
 {
         const void *end;
         if (!nlen || nlen > hlen)

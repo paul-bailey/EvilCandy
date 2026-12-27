@@ -148,7 +148,7 @@ bytes_hasitem(Object *bytes, Object *ival)
                 needle = bytes_get_data(ival);
                 nlen = seqvar_size(ival);
 
-                return memmem(haystack, hlen, needle, nlen) != NULL;
+                return evc_memmem(haystack, hlen, needle, nlen) != NULL;
         } else {
                 /* XXX: error instead? */
                 return false;
@@ -552,7 +552,7 @@ bytes_index_or_find_(Frame *fr, unsigned int flags, const char *fmt)
         if (vm_getargs(fr, fmt, &self, &arg) == RES_ERROR)
                 return ErrorVar;
 
-        locfn = !!(flags & BF_RIGHT) ? memrmem : memmem;
+        locfn = !!(flags & BF_RIGHT) ? evc_memrmem : evc_memmem;
 
         haystack = bytes_get_data(self);
         hlen = seqvar_size(self);
@@ -760,9 +760,9 @@ bytes_lrpartition_(Frame *fr, unsigned int flags, const char *fmt)
         }
 
         if (!!(flags & BF_RIGHT))
-                found = memrmem(haystack, hlen, needle, nlen);
+                found = evc_memrmem(haystack, hlen, needle, nlen);
         else
-                found = memmem(haystack, hlen, needle, nlen);
+                found = evc_memmem(haystack, hlen, needle, nlen);
 
         tup = tuplevar_new(3);
         td = tuple_get_data(tup);
@@ -831,8 +831,8 @@ do_bytes_replace(Frame *fr)
         buffer_init(&b);
         while (selflen > 0) {
                 size_t tlen;
-                const unsigned char *next = memmem(self, selflen,
-                                                   old, oldlen);
+                const unsigned char *next = evc_memmem(self, selflen,
+                                                       old, oldlen);
                 if (!next) {
                         buffer_putd(&b, self, selflen);
                         break;
@@ -960,7 +960,7 @@ bytes_lrsplit(Frame *fr, unsigned int flags)
                         const unsigned char *psep, *pnext;
 
                         maxsplit--;
-                        psep = memrmem(self, selflen, sep, seplen);
+                        psep = evc_memrmem(self, selflen, sep, seplen);
                         if (!psep)
                                 break;
                         pnext = psep + seplen;
@@ -983,7 +983,7 @@ bytes_lrsplit(Frame *fr, unsigned int flags)
 
                         maxsplit--;
 
-                        psep = memmem(self, selflen, sep, seplen);
+                        psep = evc_memmem(self, selflen, sep, seplen);
                         if (!psep)
                                 break;
                         tlen = (ssize_t)(psep - self);

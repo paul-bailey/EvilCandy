@@ -41,6 +41,7 @@ src/builtin/.*.swp
 /programs/unit_tests
 /programs/fuzzer
 /programs/rtfuzzer
+/programs/mem_is_ascii_benchmark
 
 # files created by tools/gen
 /*/*_gen.c.h

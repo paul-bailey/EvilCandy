@@ -12,7 +12,8 @@ AM_CFLAGS = \
  -Wredundant-decls -Wstrict-prototypes
 
 bin_PROGRAMS = evilcandy
-EXTRA_PROGRAMS = programs/unit_tests programs/fuzzer programs/rtfuzzer
+EXTRA_PROGRAMS = programs/unit_tests programs/fuzzer programs/rtfuzzer \
+        programs/mem_is_ascii_benchmark
 check_PROGRAMS = tools/tokgen tools/gen
 
 test_lib = tests/c/libtest.la
@@ -94,6 +95,8 @@ src_libevilcandy_la_SOURCES = \
 programs_unit_tests_SOURCES = programs/unit_tests.c
 programs_fuzzer_SOURCES = programs/fuzzer.c
 programs_rtfuzzer_SOURCES = programs/rtfuzzer.c
+programs_mem_is_ascii_benchmark_SOURCES = \
+        programs/mem_is_ascii_benchmark.c src/helpers.c
 evilcandy_SOURCES = programs/evilcandy.c
 
 # Note: there's also a fuzzer but it's slow!
@@ -241,6 +244,7 @@ evilcandy_CPPFLAGS=$(COMMON_CPPFLAGS)
 programs_unit_tests_CPPFLAGS=$(COMMON_CPPFLAGS)
 programs_fuzzer_CPPFLAGS=$(COMMON_CPPFLAGS)
 programs_rtfuzzer_CPPFLAGS=$(COMMON_CPPFLAGS)
+programs_mem_is_ascii_benchmark_CPPFLAGS=$(COMMON_CPPFLAGS)
 
 dist_evilcandy_DATA= \
         lib/enum.evc \

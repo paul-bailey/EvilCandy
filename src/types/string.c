@@ -195,38 +195,57 @@ static char *
 string_encode_points_utf8(void *points, size_t width, size_t len,
                           size_t *enclen, int *isascii)
 {
-        size_t i;
-        struct buffer_t buf;
+        size_t i, t_enclen, t_width;
+        struct string_writer_t wr;
         int ascii = 1;
+        char *ret;
 
-        buffer_init(&buf);
+        /*
+         * Use the string_writer.c API, since it has some amortization
+         * when growing the array.  buffer.c does not.  We just need to
+         * be sure to not add any value greater than 255 and explicitly
+         * add the nulchar at the end.
+         *
+         * TODO: Add an alternate function which preallocates the buffer
+         * based on estimated UTF-8 length and run a benchmark test that
+         * compares the two routines against each other.
+         */
+        string_writer_init(&wr, 1);
         for (i = 0; i < len; i++) {
                 long point = string_getidx_raw(width, points, i);
                 if (point < 128) {
-                        buffer_putc_strict(&buf, point);
+                        string_writer_append(&wr, point);
                         continue;
                 }
                 ascii = 0;
                 if (point <= 0x7ff) {
-                        buffer_putc(&buf, 0xc0 | (point >> 6));
-                        buffer_putc(&buf, 0x80 | (point & 0x3f));
+                        string_writer_append(&wr, 0xc0 | (point >> 6));
+                        string_writer_append(&wr, 0x80 | (point & 0x3f));
                 } else if (point <= 0xffff) {
-                        buffer_putc(&buf, 0xe0 | (point >> 12));
-                        buffer_putc(&buf, 0x80 | ((point >> 6) & 0x3f));
-                        buffer_putc(&buf, 0x80 | (point & 0x3f));
+                        string_writer_append(&wr, 0xe0 | (point >> 12));
+                        string_writer_append(&wr, 0x80 | ((point >> 6) & 0x3f));
+                        string_writer_append(&wr, 0x80 | (point & 0x3f));
                 } else {
-                        buffer_putc(&buf, 0xf0 | (point >> 18));
-                        buffer_putc(&buf, 0x80 | ((point >> 12) & 0x3f));
-                        buffer_putc(&buf, 0x80 | ((point >> 6) & 0x3f));
-                        buffer_putc(&buf, 0x80 | (point & 0x3f));
+                        string_writer_append(&wr, 0xf0 | (point >> 18));
+                        string_writer_append(&wr, 0x80 | ((point >> 12) & 0x3f));
+                        string_writer_append(&wr, 0x80 | ((point >> 6) & 0x3f));
+                        string_writer_append(&wr, 0x80 | (point & 0x3f));
                 }
         }
+        string_writer_append(&wr, 0);
 
+        ret = string_writer_finish(&wr, &t_width, &t_enclen);
+
+        /* points's max char should have been checked by now so width=1 */
+        bug_on(t_width != 1 || t_enclen < 1 || ret == NULL);
+        (void)t_width;
+
+        /* "-1" because we added the terminating nulchar explicitly */
         if (enclen)
-                *enclen = buffer_size(&buf);
+                *enclen = t_enclen - 1;
         if (isascii)
                 *isascii = ascii;
-        return buffer_trim(&buf);
+        return ret;
 }
 
 static Object *

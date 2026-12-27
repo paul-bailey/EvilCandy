@@ -338,7 +338,8 @@ mem_is_ascii_big(const void *p, size_t size)
          */
         tmp_end = voidp_add(true_end, -ALIGN);
         while (p < tmp_end) {
-                if ((*((unsigned long *)p) & ASCIILONG) != 0)
+                unsigned long word = *((unsigned long *)p);
+                if ((word & ASCIILONG) != 0)
                         return false;
                 p = voidp_add(p, ALIGN);
         }

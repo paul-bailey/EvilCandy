@@ -29,11 +29,12 @@ extern void string_reader_init(struct string_reader_t *rd,
                                Object *str, size_t startpos);
 
 static inline void
-string_reader_init_cstring(struct string_reader_t *rd, const char *s)
+string_reader_init_cstring(struct string_reader_t *rd,
+                           const char *s, size_t len)
 {
         rd->dat = s;
         rd->wid = 1;
-        rd->len = strlen(s);
+        rd->len = len;
         rd->pos = 0;
 }
 

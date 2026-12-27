@@ -215,6 +215,7 @@ done:
  * @may_be_int: If non-NULL, stores true if the expression found in @s may
  *              be either floating point or integer; false if the
  *              expression is definitely floating point.
+ * @len:        Max number of bytes to scan, typ. the string length of @s
  *
  * Return: Pointer to the first character in @s after the number, or NULL
  *      if @s does not contain a valid floating-point expression.
@@ -223,16 +224,12 @@ done:
  *      Calling code must do that first.
  */
 char *
-strtod_scanonly(const char *s, int *may_be_int)
+strtod_scanonly(const char *s, int *may_be_int, size_t len)
 {
         struct string_reader_t rd;
         ssize_t nscanned;
 
-        /*
-         * FIXME: See where used by tokenizer, and how implemented
-         * in string_reader.h.  There's a hidden quadratic cost.
-         */
-        string_reader_init_cstring(&rd, s);
+        string_reader_init_cstring(&rd, s, len);
         /*
          * FIXME: We're assuming this is called from tokenizer, hence
          * interpret_enums is false, but that may not forever be the case.

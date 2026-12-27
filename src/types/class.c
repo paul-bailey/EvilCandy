@@ -1092,7 +1092,8 @@ Object *
 typevar_new_intl(Object *bases, Object *dict, Object *name)
 {
         Object *ret = typevar_new_user(bases, dict, name, NULL, NULL);
-        V2TP(ret)->flags |= OBF_INTERNAL;
+        if (ret != ErrorVar)
+                V2TP(ret)->flags |= OBF_INTERNAL;
         return ret;
 }
 

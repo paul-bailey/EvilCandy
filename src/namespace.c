@@ -10,10 +10,12 @@
 
 /**
  * namespacevar_new - Create a new namespace object.
- * @dict:       arg with same rules as dict arg to classvar_new
- * @name:       arg with same rules as name arg to classvar_new
+ * @dict:       Dictionary of namespace members.
+ * @name:       Borrowed namespace name: a string, or NullVar or NULL
+ *              for an anonymous namespace. No reference is consumed,
+ *              on either success or failure.
  *
- * Return: A namespace instantiation.
+ * Return: A namespace instantiation or ErrorVar if error.
  *
  * This is actually just a wrapper for creating a new instance object,
  * but one whose function-like attributes are not bound to the owner.
@@ -29,6 +31,8 @@ namespacevar_new(Object *dict, Object *name)
                 name = NULL;
 
         type = typevar_new_intl(NULL, dict, name);
+        if (type == ErrorVar)
+                return ErrorVar;
         ((struct type_t *)type)->flags
                 |= OBF_NO_BIND_FUNCTION_ATTRS;
         ns = instancevar_new(type, NULL, NULL, false);

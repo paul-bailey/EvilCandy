@@ -7,7 +7,7 @@
  * (directly, not copied).  The second buffer is an array of Unicode
  * points, whose width is specified by the string's .s_width field.  For
  * speed, the Unicode arrays are operated on the most.  The C string is
- * used for hashing and printing (since most every output takes UTF-8).
+ * used for printing (since most every output takes UTF-8).
  *
  * seqvar_size(str) measures number of Unicode points, not the number of
  * encoded C-string bytes.  For the latter, use string_nbytes().  If
@@ -3508,8 +3508,23 @@ bad_format:
 hash_t
 string_update_hash__(Object *v)
 {
-        V2STR(v)->s_hash = fnv_hash(string_cstring(v), string_nbytes(v));
-        return V2STR(v)->s_hash;
+        hash_t h;
+        switch (string_width(v)) {
+        case 1:
+                h = fnv_hash(string_data(v), seqvar_size(v));
+                break;
+        case 2:
+                h = fnv_hash_u16(string_data(v), seqvar_size(v));
+                break;
+        case 4:
+                h = fnv_hash_u32(string_data(v), seqvar_size(v));
+                break;
+        default:
+                bug();
+                return HASH_ERROR; /* sure why not */
+        }
+        V2STR(v)->s_hash = h;
+        return h;
 }
 
 static hash_t

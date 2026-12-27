@@ -10,6 +10,9 @@
 /**
  * fnv_hash - The FNV-1a hash algorithm
  * See Wikipedia article "Fowler-Noll-Vo hash function"
+ *
+ * Adds an EvilCandy-specific finalizer to prevent return value from
+ * being 0 or -1, which are saved values.
  */
 hash_t
 fnv_hash(const void *ptr, size_t size)
@@ -31,6 +34,65 @@ fnv_hash(const void *ptr, size_t size)
         }
 
         return good_hash(hash);
+}
+
+/*
+ * finalizer for FNV, since we're using it in places with lots of zeros
+ * such as Unicode points.
+ */
+static hash_t
+fmix64(hash_t h)
+{
+        h ^= h >> 33;
+        h *= 0xff51afd7ed558ccdULL;
+        h ^= h >> 33;
+        h *= 0xc4ceb9fe1a85ec53ULL;
+        h ^= h >> 33;
+        return h;
+}
+
+/**
+ * fnv_hash_u32 - 32-bit variant of FNV-1a hash
+ * @data: 32-bit-wide data array
+ * @len: Length of @data in 32-bit words, NOT in bytes
+ *
+ * Return: hash, with a MurmurHash3 finalizer and an EvilCandy-specific
+ * finalizer.
+ */
+hash_t
+fnv_hash_u32(const uint32_t *data, size_t len)
+{
+        size_t i;
+        hash_t hash = FNV_OFFSET;
+
+        for (i = 0; i < len; i++) {
+                hash ^= (hash_t)data[i];
+                hash *= FNV_PRIME;
+        }
+
+        return good_hash(fmix64(hash));
+}
+
+/**
+ * fnv_hash_u16 - 16-bit variant of FNV-1a hash
+ * @data: 16-bit-wide data array
+ * @len: Length of @data in 16-bit words, NOT in bytes
+ *
+ * Return: hash, with a MurmurHash3 finalizer and an EvilCandy-specific
+ * finalizer.
+ */
+hash_t
+fnv_hash_u16(const uint16_t *data, size_t len)
+{
+        size_t i;
+        hash_t hash = FNV_OFFSET;
+
+        for (i = 0; i < len; i++) {
+                hash ^= (hash_t)data[i];
+                hash *= FNV_PRIME;
+        }
+
+        return good_hash(fmix64(hash));
 }
 
 /*

@@ -34,6 +34,8 @@ calc_ptr_hash(void *ptr)
 
 /* hash.c */
 extern hash_t fnv_hash(const void *ptr, size_t size);
+extern hash_t fnv_hash_u16(const uint16_t *data, size_t len);
+extern hash_t fnv_hash_u32(const uint32_t *data, size_t len);
 extern hash_t calc_object_hash_generic(Object *key);
 extern hash_t double_hash(double d);
 

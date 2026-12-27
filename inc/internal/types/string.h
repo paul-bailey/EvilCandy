@@ -9,9 +9,9 @@
 
 struct stringvar_t {
         struct seqvar_t base;
-        char *s;                /* the UTF8-encoded C string */
-        size_t s_ascii_len;     /* (misleading) # of bytes in .s */
-        void *s_unicode;        /* == .s if .s_ascii is true */
+        char *s_utf8;           /* the UTF8-encoded C string */
+        size_t s_utf8_len;      /* # of bytes in .s_utf8 */
+        void *s_unicode;        /* == .s_utf8 if .s_ascii is true */
         size_t s_width;         /* width of .s_unicode */
         int s_ascii;            /* true if ASCII */
         hash_t s_hash;          /* 0 until string_hash() call */
@@ -27,7 +27,7 @@ struct stringvar_t {
  * io.c's buffered-text writes).  These checks are rarely used otherwise.
  */
 static inline size_t string_nbytes(Object *v)
-        { return ((struct stringvar_t *)v)->s_ascii_len; }
+        { return ((struct stringvar_t *)v)->s_utf8_len; }
 static inline bool string_isascii(Object *v)
         { return !!((struct stringvar_t *)v)->s_ascii; }
 static inline size_t string_width(Object *v)
@@ -40,13 +40,13 @@ static inline const char *
 string_cstring(Object *v)
 {
         /*
-         * FIXME: "return v->s ? v->s : string_fill_cstring__(v);"
-         * where the helper function sets v->s to
+         * FIXME: "return v->s_utf8 ? v->s_utf8 : string_fill_cstring__(v);"
+         * where the helper function sets v->s_utf8 to
          * string_encode_points_utf8().  Currently that is done
          * at object creation time, whether it is needed or not.
          */
         bug_on(!isvar_string(v));
-        return ((struct stringvar_t *)v)->s;
+        return ((struct stringvar_t *)v)->s_utf8;
 }
 
 /*

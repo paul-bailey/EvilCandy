@@ -2,7 +2,7 @@
  * string.c - Built-in methods for string data types
  *
  * Strings have two buffers (unless they happen to be 100%-ASCII). The
- * first is the string objects's .s field, a C-string containing only
+ * first is the string objects's .s_utf8 field, a C-string containing only
  * ASCII or UTF-8 encoded characters.  string_cstring() returns this
  * (directly, not copied).  The second buffer is an array of Unicode
  * points, whose width is specified by the string's .s_width field.  For
@@ -14,7 +14,7 @@
  * string_nbytes(str) does not match strlen(string_cstring(str)), it
  * means that 'str' has embedded nullchars.
  *
- * If any .s field is not properly UTF-8 encoded, then different Objects
+ * If any .s_utf8 field is not properly UTF-8 encoded, then different Objects
  * with the exact same Unicode points could end up with different hashes.
  * So these all MUST have proper encoding.  stringvar_from_source() will
  * take care of this for literal expressions in user code, but all other
@@ -169,16 +169,16 @@ stringvar_from_ascii_(void *p, size_t len)
         struct stringvar_t *vs = V2STR(ret);
 
         vs->s_width     = 1;
-        vs->s_ascii_len = len;
+        vs->s_utf8_len  = len;
 
-        vs->s = emalloc(len + 1);
+        vs->s_utf8 = emalloc(len + 1);
         if (len)
-                memcpy(vs->s, p, len);
-        vs->s[len] = '\0';
+                memcpy(vs->s_utf8, p, len);
+        vs->s_utf8[len] = '\0';
 
         vs->s_hash      = 0;
         vs->s_ascii     = 1;
-        vs->s_unicode   = vs->s;
+        vs->s_unicode   = vs->s_utf8;
         seqvar_set_size(ret, len);
         return ret;
 }
@@ -253,15 +253,15 @@ stringvar_from_points(void *points, size_t width,
         vs = V2STR(ret);
 
         vs->s_width     = width;
-        vs->s_ascii_len = ascii_len;
-        vs->s           = utf8;
+        vs->s_utf8_len  = ascii_len;
+        vs->s_utf8      = utf8;
         vs->s_hash      = 0;
         vs->s_ascii     = ascii;
         seqvar_set_size(ret, len);
         if (ascii) {
                 if (points && !(flags & SF_COPY))
                         efree(points);
-                vs->s_unicode = vs->s;
+                vs->s_unicode = vs->s_utf8;
         } else {
                 if (!!(flags & SF_COPY)) {
                         vs->s_unicode = ememdup(points, len * width);
@@ -270,7 +270,7 @@ stringvar_from_points(void *points, size_t width,
                 }
         }
         bug_on(!vs->s_unicode);
-        bug_on(!vs->s);
+        bug_on(!vs->s_utf8);
         return ret;
 }
 
@@ -2477,10 +2477,10 @@ static void
 string_reset(Object *str)
 {
         struct stringvar_t *vs = V2STR(str);
-        if (vs->s_unicode != vs->s && vs->s_unicode != NULL)
+        if (vs->s_unicode != vs->s_utf8 && vs->s_unicode != NULL)
                 efree(vs->s_unicode);
-        if (vs->s)
-                efree(vs->s);
+        if (vs->s_utf8)
+                efree(vs->s_utf8);
 }
 
 Object *

@@ -2543,14 +2543,17 @@ string_getslice(Object *str, ssize_t start, ssize_t stop, ssize_t step)
         if (start == stop)
                 return stringvar_from_ascii("");
 
-        /*
-         * XXX REVISIT: This assumes it's better to start with width=1,
-         * even if string_width(str) > 1, because the >1 non-ASCII
-         * chars are rare enough that we'll likely miss them in a slice,
-         * therefore the RAM saved outweighs the overhead of an an
-         * occasional "oops, we need to resize."
-         */
         string_writer_init(&wr);
+
+        if (stop > start && step == 1) {
+                /* A bulk copy is possible */
+                const uint32_t *data = string_data(str);
+                if (stop > seqvar_size(str))
+                        stop = seqvar_size(str);
+                string_writer_appendb(&wr, &data[start], stop - start);
+                return stringvar_from_writer(&wr);
+        }
+
         cmp = (start < stop) ? slice_cmp_lt : slice_cmp_gt;
 
         while (cmp(start, stop)) {

@@ -214,7 +214,6 @@ done:
  * @may_be_int: If non-NULL, stores true if the expression found in @s may
  *              be either floating point or integer; false if the
  *              expression is definitely floating point.
- * @len:        Max number of bytes to scan, typ. the string length of @s
  *
  * Return: Pointer to the first character in @s after the number, or NULL
  *      if @s does not contain a valid floating-point expression.
@@ -223,7 +222,7 @@ done:
  *      Calling code must do that first.
  */
 char *
-strtod_scanonly(const char *s, int *may_be_int, size_t len)
+strtod_scanonly(const char *s, int *may_be_int)
 {
         ssize_t nscanned;
 

@@ -30,7 +30,6 @@ struct gbl_token_subsys_t {
          * more than one statement are typed on the same line.
          */
         char *line;
-        char *line_end;
         char *s;
         int lineno;
         size_t _slen;
@@ -65,9 +64,6 @@ enum {
  * @s:          Current pointer into @line, where to look for next token
  * @_slen:      Length of line buffer, for egetline calls
  * @line:       line buffer, for egetline calls
- * @line_end:   End of @line's cstring.  Used in get_tok_number() to
- *              prevent quadratic use of strlen(), which would be needed
- *              by strtod_scanonly().
  * @fp:         File we're getting input from
  * @pgm:        Buffer struct containing array of parsed tokens
  * @ntok:       Number of tokens in @pgm
@@ -90,7 +86,6 @@ struct token_state_t {
         char *s;
         size_t _slen;
         char *line;
-        char *line_end;
         FILE *fp;
         struct buffer_t pgm;
         int ntok;
@@ -163,7 +158,6 @@ tok_next_line(struct token_state_t *state)
 
         if (res != -1) {
                 state->s = state->line;
-                state->line_end = state->line + strlen(state->line);
                 state->lineno++;
         } else {
                 state->s = NULL;
@@ -513,7 +507,7 @@ get_tok_number(struct token_state_t *state)
 
         start = state->s;
 
-        pc = strtod_scanonly(start, &may_be_int, state->line_end - start);
+        pc = strtod_scanonly(start, &may_be_int);
         if (!pc)
                 return 0;
 
@@ -833,7 +827,6 @@ token_init_state(struct token_state_t *state, FILE *fp)
         buffer_init(&state->tok);
         buffer_init(&state->fstring_tok);
         state->line     = NULL;
-        state->line_end = NULL;
         state->_slen    = 0;
         state->s        = NULL;
         state->fp       = fp;
@@ -869,7 +862,6 @@ token_init_state(struct token_state_t *state, FILE *fp)
                 iatok = gbl_get_token_subsys();
                 if (iatok->line) {
                         state->line     = iatok->line;
-                        state->line_end = iatok->line_end;
                         state->s        = iatok->s;
                         state->lineno   = iatok->lineno;
                         state->_slen    = iatok->_slen;
@@ -1019,7 +1011,6 @@ token_state_free_line(struct token_state_t *state)
                         iatok = gbl_get_token_subsys();
                         bug_on(iatok->line != NULL);
                         iatok->line = state->line;
-                        iatok->line_end = state->line_end;
                         iatok->s = iatok->line + (s-state->line);
                         iatok->lineno = state->lineno;
                         iatok->_slen  = state->_slen;
@@ -1035,7 +1026,6 @@ token_state_free_line(struct token_state_t *state)
 
 skip_free:
         state->line = NULL;
-        state->line_end = NULL;
         state->s = NULL;
 }
 
@@ -1156,7 +1146,6 @@ token_state_from_string(const char *cstring)
          * number should any '\n' be embedded in cstring.
          */
         state->line = (char *)cstring;
-        state->line_end = state->line + strlen(state->line);
         state->s = state->line;
         return state;
 }
@@ -1202,7 +1191,6 @@ token_flush_tty(struct token_state_t *state)
                 if (state->inp != TKINP_TTY)
                         return;
                 state->line[0] = 0;
-                state->line_end = state->line; /* + strlen, = 0 */
                 state->s = state->line;
         }
 }

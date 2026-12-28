@@ -12,6 +12,6 @@ extern enum result_t evc_strtol(const char *s, char **endptr,
 extern enum result_t string_tod(Object *str, size_t *pos, double *v);
 extern enum result_t string_toll(Object *str, int base,
                                  size_t *pos, long long *reslt);
-extern char *strtod_scanonly(const char *s, int *may_be_int, size_t len);
+extern char *strtod_scanonly(const char *s, int *may_be_int);
 
 #endif /* EVILCANDY_STRTO_H */

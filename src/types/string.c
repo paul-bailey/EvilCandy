@@ -2946,11 +2946,11 @@ check_maxchr(Object *str, uint32_t maxchr, int encoding)
          * don't have to do this.
          */
         size_t i, nr_points = seqvar_size(str);
+        uint32_t *points = string_data(str);
 
         for (i = 0; i < nr_points; i++) {
-                long pt;
-                if ((pt = string_getidx(str, i)) > maxchr) {
-                        err_ord(encoding, pt);
+                if (points[i] > maxchr) {
+                        err_ord(encoding, points[i]);
                         return RES_ERROR;
                 }
         }
@@ -2976,8 +2976,18 @@ string_encode_latin1(Object *str)
 static Object *
 string_encode_ascii(Object *str)
 {
-        if (check_maxchr(str, 127, CODEC_ASCII) == RES_ERROR)
+        if (!string_isascii(str)) {
+                /*
+                 * Slow, but it is guaranteed to fail and raise
+                 * the exception message we want.  We'll later
+                 * do "if (check_maxchr(..." when check_maxchr()
+                 * can be done faster by just checking a saved
+                 * max Unicode point.
+                 */
+                check_maxchr(str, 127, CODEC_ASCII);
+                bug_on(!err_occurred());
                 return ErrorVar;
+        }
         return bytesvar_new((const unsigned char *)string_cstring(str),
                             string_nbytes(str));
 }

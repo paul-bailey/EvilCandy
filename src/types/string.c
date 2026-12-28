@@ -98,29 +98,23 @@ isdigit_ascii(long pt)
 }
 
 static long
-string_getidx_raw(const uint32_t *unicode, size_t idx)
-{
-        return unicode[idx];
-}
-
-static long
 string_getidx(Object *str, size_t idx)
 {
         bug_on((int)idx < 0);
         bug_on(idx >= seqvar_size(str));
-        return string_getidx_raw(string_data(str), idx);
+        return string_data(str)[idx];
 }
 
 /* FIXME: worth it?  Maybe delete this */
 /* ONLY CALL THIS IF YOU ALREADY CONFIRMED THAT @p IS ALL ASCII */
 static Object *
-stringvar_from_ascii_(void *p, size_t len)
+stringvar_from_ascii_(const char *p, size_t len)
 {
         Object *ret = var_new(&StringType);
         struct stringvar_t *vs = V2STR(ret);
         size_t i;
 
-        vs->s_utf8_len  = len;
+        vs->s_utf8_len = len;
 
         vs->s_utf8 = emalloc(len + 1);
         if (len)
@@ -168,7 +162,7 @@ calculate_utf8_length(const uint32_t *points, size_t nr_points)
  * @isascii:    Will store 'true' if @points are all ascii.
  */
 static char *
-string_encode_points_utf8(void *points, size_t len,
+string_encode_points_utf8(uint32_t *points, size_t len,
                           size_t *enclen, int *isascii)
 {
         size_t i, t_enclen;
@@ -182,7 +176,7 @@ string_encode_points_utf8(void *points, size_t len,
         p = (unsigned char *)ret;
 
         for (i = 0; i < len; i++) {
-                long point = string_getidx_raw(points, i);
+                long point = points[i];
                 if (point < 128) {
                         *p++ = point;
                         continue;
@@ -254,7 +248,7 @@ stringvar_from_points(uint32_t *points, size_t len, unsigned int flags)
 
 /* There used to be flags, hence the `f', but they went obsolete */
 static Object *
-stringvar_newf(char *cstr, size_t size)
+stringvar_newf(const char *cstr, size_t size)
 {
         struct string_writer_t wr;
         ssize_t n, max = size;
@@ -291,7 +285,7 @@ stringvar_newf(char *cstr, size_t size)
  *      interpolate a string's backslash escapes
  */
 static enum result_t
-string_parse(const char *src, void **buf, size_t *len)
+string_parse(const char *src, uint32_t **buf, size_t *len)
 {
         unsigned int c, q;
         const unsigned char *s = (unsigned char *)src;
@@ -3031,7 +3025,7 @@ bool
 string_chr(Object *str, long pt)
 {
         size_t i, n;
-        void *p;
+        uint32_t *p;
 
         bug_on(!isvar_string(str));
 
@@ -3039,7 +3033,7 @@ string_chr(Object *str, long pt)
         p = string_data(str);
 
         for (i = 0; i < n; i++) {
-                if (string_getidx_raw(p, i) == pt)
+                if (p[i] == pt)
                         return true;
         }
 
@@ -3086,7 +3080,7 @@ Object *
 stringvar_from_writer(struct string_writer_t *wr)
 {
         size_t len;
-        void *buf = string_writer_finish(wr, &len);
+        uint32_t *buf = string_writer_finish(wr, &len);
         return stringvar_from_points(buf, len, 0);
 }
 
@@ -3223,7 +3217,7 @@ stringvar_from_source(const char *tokenstr, bool imm)
 {
         size_t len;
         enum result_t status;
-        void *buf;
+        uint32_t *buf;
 
         status = string_parse(tokenstr, &buf, &len);
         if (status != RES_OK)

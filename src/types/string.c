@@ -146,19 +146,18 @@ calculate_utf8_length(const uint32_t *points, size_t nr_points)
 }
 
 /*
- * @enclen and @ascii may be NULL if these results are not needed.
- *
+ * @points:     Array of Unicode points
+ * @len:        Number of Unicode points
  * @enclen:     stores number of bytes in result minus the terminating
  *              nulchar; if this is different from strlen(result), it
  *              is because the result could store embedded nulchars.
- * @isascii:    Will store 'true' if @points are all ascii.
+ *              May be NULL if value not needed.
  */
 static char *
 string_encode_points_utf8(uint32_t *points, size_t len,
-                          size_t *enclen, int *isascii)
+                          size_t *enclen)
 {
         size_t i, t_enclen;
-        int ascii = 1;
         char *ret;
         unsigned char *p;
 
@@ -173,7 +172,6 @@ string_encode_points_utf8(uint32_t *points, size_t len,
                         *p++ = point;
                         continue;
                 }
-                ascii = 0;
                 if (point <= 0x7ff) {
                         *p++ = 0xc0 | (point >> 6);
                         *p++ = 0x80 | (point & 0x3f);
@@ -196,17 +194,49 @@ string_encode_points_utf8(uint32_t *points, size_t len,
 
         if (enclen)
                 *enclen = t_enclen;
-        if (isascii)
-                *isascii = ascii;
         return ret;
 }
 
+/*
+ * "maxchr" might be a misnomer but I'm at a loss for terms.
+ *
+ * This returns the first character of the widest fit for the kinds of
+ * encodings we support.  So if there's a character larger than can fit
+ * in Latin1, the first such character will be returned.  If all can
+ * fit in Latin1 but there is a non-ASCII character, the first of those
+ * will be returned.  If it is all ASCII, zero will be returned.
+ *
+ * The objective is not to find the largest character, but rather to
+ * fill a string's s_maxchr field, which is used by check_maxchr() below
+ * for determining whether a string may be encoded with the requested codec.
+ */
+static unsigned long
+string_find_maxchr(uint32_t *points, size_t len)
+{
+        size_t i;
+        uint32_t firstbig = 0;
+        for (i = 0; i < len; i++) {
+                if (points[i] > 255)
+                        return points[i];
+                if (points[i] > 127 && !firstbig)
+                        firstbig = points[i];
+        }
+        /*
+         * XXX REVISIT: Adding support for UTF-16 encoding may complicate
+         * this.
+         */
+        return firstbig;
+}
+
+/*
+ * if SF_COPY is set in flags, make a copy of @points.
+ * otherwise take ownership of @points
+ */
 static Object *
 stringvar_from_points(uint32_t *points, size_t len, unsigned int flags)
 {
         Object *ret;
-        int ascii;
-        size_t ascii_len;
+        size_t utf8_len;
         struct stringvar_t *vs;
         char *utf8;
 
@@ -217,16 +247,16 @@ stringvar_from_points(uint32_t *points, size_t len, unsigned int flags)
         if (!len && STRCONST_ID(mpty))
                 return VAR_NEW_REF(STRCONST_ID(mpty));
 
-        utf8 = string_encode_points_utf8(points, len,
-                                         &ascii_len, &ascii);
+        utf8 = string_encode_points_utf8(points, len, &utf8_len);
 
         ret = var_new(&StringType);
         vs = V2STR(ret);
 
-        vs->s_utf8_len  = ascii_len;
+        vs->s_maxchr    = string_find_maxchr(points, len);
+        vs->s_utf8_len  = utf8_len;
         vs->s_utf8      = utf8;
         vs->s_hash      = 0;
-        vs->s_ascii     = ascii;
+        vs->s_ascii     = !vs->s_maxchr;
         seqvar_set_size(ret, len);
         if (!!(flags & SF_COPY)) {
                 vs->s_unicode = ememdup(points, len * sizeof(*vs->s_unicode));
@@ -2918,12 +2948,14 @@ string_encode_utf8(Object *str)
 static enum result_t
 check_maxchr(Object *str, uint32_t maxchr, int encoding)
 {
-        /*
-         * FIXME: We should save maxchr at string creation time so we
-         * don't have to do this.
-         */
-        size_t i, nr_points = seqvar_size(str);
-        uint32_t *points = string_data(str);
+        size_t i, nr_points;
+        uint32_t *points;
+
+        if (V2STR(str)->s_maxchr <= maxchr)
+                return RES_OK;
+
+        nr_points = seqvar_size(str);
+        points = string_data(str);
 
         for (i = 0; i < nr_points; i++) {
                 if (points[i] > maxchr) {
@@ -2931,13 +2963,15 @@ check_maxchr(Object *str, uint32_t maxchr, int encoding)
                         return RES_ERROR;
                 }
         }
-        return RES_OK;
+        bug();
+        return RES_ERROR;
 }
 
 static Object *
 string_encode_latin1(Object *str)
 {
         unsigned char *buf;
+        uint32_t *src;
         size_t i, size;
 
         if (check_maxchr(str, 255, CODEC_LATIN1) == RES_ERROR)
@@ -2945,26 +2979,17 @@ string_encode_latin1(Object *str)
 
         size = seqvar_size(str);
         buf = emalloc(size);
+        src = string_data(str);
         for (i = 0; i < size; i++)
-                buf[i] = string_getidx(str, i);
+                buf[i] = src[i];
         return bytesvar_nocopy(buf, size);
 }
 
 static Object *
 string_encode_ascii(Object *str)
 {
-        if (!string_isascii(str)) {
-                /*
-                 * Slow, but it is guaranteed to fail and raise
-                 * the exception message we want.  We'll later
-                 * do "if (check_maxchr(..." when check_maxchr()
-                 * can be done faster by just checking a saved
-                 * max Unicode point.
-                 */
-                check_maxchr(str, 127, CODEC_ASCII);
-                bug_on(!err_occurred());
+        if (check_maxchr(str, 127, CODEC_ASCII) == RES_ERROR)
                 return ErrorVar;
-        }
         return bytesvar_new((const unsigned char *)string_cstring(str),
                             string_nbytes(str));
 }

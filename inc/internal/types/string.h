@@ -8,8 +8,11 @@
 #include <string.h>
 #include <stdint.h>
 
+/* TODO: remove .s_ascii, since it can be derived by value of .s_maxchr. */
+/* TODO: rename .s_maxchr, since that name is just plain wrong. */
 struct stringvar_t {
         struct seqvar_t base;
+        uint32_t s_maxchr;      /* first-found biggest-width char */
         char *s_utf8;           /* the UTF8-encoded C string */
         size_t s_utf8_len;      /* # of bytes in .s_utf8 */
         uint32_t *s_unicode;    /* Unicode array */

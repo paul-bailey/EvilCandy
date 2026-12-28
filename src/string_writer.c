@@ -58,6 +58,36 @@ string_writer_get_ascii(struct string_writer_t *wr,
         return n_ascii;
 }
 
+static void
+string_writer_preallocate(struct string_writer_t *wr, size_t nr_elem)
+{
+        enum { STR_INIT_SIZE = 64 };
+        size_t nr_alloc, new_idx, baseline;
+
+        if (wr->idx + nr_elem <= wr->n_alloc
+            && wr->idx < wr->n_alloc && nr_elem <= wr->n_alloc) {
+                /* fast path */
+                return;
+        }
+
+        nr_alloc = wr->n_alloc;
+        new_idx = wr->idx + nr_elem;
+        if (nr_alloc < STR_INIT_SIZE)
+                nr_alloc = STR_INIT_SIZE;
+
+        baseline = nr_alloc;
+        while (new_idx >= nr_alloc) {
+                nr_alloc = nr_alloc + nr_alloc / 2;
+                if (nr_alloc < baseline)
+                        fail("allocation grow size exceeds size_t");
+        }
+        if (nr_alloc > SIZE_MAX / EVC_UNICODE_WIDTH)
+                fail("Cannot allocate any more Unicode points");
+
+        wr->n_alloc = nr_alloc;
+        wr->pts = erealloc(wr->pts, wr->n_alloc * EVC_UNICODE_WIDTH);
+}
+
 /**
  * string_writer_append - Append a Unicode point
  * @wr: Writer to append to
@@ -66,49 +96,7 @@ string_writer_get_ascii(struct string_writer_t *wr,
 void
 string_writer_append(struct string_writer_t *wr, unsigned long c)
 {
-        enum { STR_INIT_SIZE = 64 };
-
-        if (wr->idx >= wr->n_alloc) {
-                if (!wr->n_alloc) {
-                        /* Initial character */
-                        bug_on(wr->pts != NULL);
-                        wr->n_alloc = STR_INIT_SIZE;
-                } else {
-                        size_t nr_alloc = wr->n_alloc;
-                        /*
-                         * Need to grow.
-                         *
-                         * In most cases we expect not to get here, because the
-                         * majority of strings are small, like dictionary keys
-                         * or class attribute names.
-                         */
-
-                        /*
-                         * Make sure below multiplication is meaningful.  We
-                         * could have been called AFTER a previous call to
-                         * string_writer_get_ascii() but BEFURE
-                         * string_writer_finish().
-                         */
-                        if (nr_alloc < STR_INIT_SIZE)
-                                nr_alloc = STR_INIT_SIZE;
-                        /*
-                         * Multiply by 1.5, not 2: we still have amortization
-                         * but not so much trailing space as with x2, which
-                         * matters if the string becomes enormous.  We don't
-                         * want to overdo it with temporary unused real estate.
-                         */
-                        nr_alloc = nr_alloc + nr_alloc / 2;
-
-                        /* If new grow size exceeds size_t length, just die */
-                        if (nr_alloc < wr->n_alloc)
-                                fail("allocation grow size exceeds size_t");
-                        wr->n_alloc = nr_alloc;
-                        if (wr->n_alloc > SIZE_MAX / EVC_UNICODE_WIDTH)
-                                fail("Cannot allocate any more Unicode points");
-                }
-                wr->pts = erealloc(wr->pts, wr->n_alloc * EVC_UNICODE_WIDTH);
-        }
-
+        string_writer_preallocate(wr, 1);
         wr->pts[wr->idx] = c;
         wr->idx++;
 }
@@ -156,9 +144,11 @@ void
 string_writer_appendb(struct string_writer_t *wr,
                       const uint32_t *buf, size_t len)
 {
-        size_t i;
-        for (i = 0; i < len; i++)
-                string_writer_append(wr, buf[i]);
+        if (!len)
+                return;
+        string_writer_preallocate(wr, len);
+        memcpy(&wr->pts[wr->idx], buf, len * EVC_UNICODE_WIDTH);
+        wr->idx += len;
 }
 
 /**

@@ -68,11 +68,11 @@ string_writer_append(struct string_writer_t *wr, unsigned long c)
 {
         enum { STR_INIT_SIZE = 64 };
 
-        if ((wr->idx * EVC_UNICODE_WIDTH) >= wr->n_alloc) {
+        if (wr->idx >= wr->n_alloc) {
                 if (!wr->n_alloc) {
                         /* Initial character */
                         bug_on(wr->pts != NULL);
-                        wr->n_alloc = STR_INIT_SIZE * EVC_UNICODE_WIDTH;
+                        wr->n_alloc = STR_INIT_SIZE;
                 } else {
                         size_t nr_alloc = wr->n_alloc;
                         /*
@@ -103,8 +103,10 @@ string_writer_append(struct string_writer_t *wr, unsigned long c)
                         if (nr_alloc < wr->n_alloc)
                                 fail("allocation grow size exceeds size_t");
                         wr->n_alloc = nr_alloc;
+                        if (wr->n_alloc > SIZE_MAX / EVC_UNICODE_WIDTH)
+                                fail("Cannot allocate any more Unicode points");
                 }
-                wr->pts = erealloc(wr->pts, wr->n_alloc);
+                wr->pts = erealloc(wr->pts, wr->n_alloc * EVC_UNICODE_WIDTH);
         }
 
         wr->pts[wr->idx] = c;

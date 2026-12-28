@@ -28,7 +28,7 @@ struct utf8_state_t {
  * struct string_writer_t - string writer struct
  * @pts: Array for writing Unicode points
  * @idx: Current index into @pts
- * @n_alloc: Allocation size IN BYTES of @pts
+ * @n_alloc: Number of unicode points allocated
  */
 struct string_writer_t {
         uint32_t *pts;

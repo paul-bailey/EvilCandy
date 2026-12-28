@@ -121,54 +121,37 @@ evc_strtol(const char *s, char **endptr, int base, long long *v)
         return RES_OK;
 }
 
-/* rd will have updated position if return value is true */
-static bool
-string_reader_match(struct string_reader_t *rd, const char *s)
-{
-        const unsigned char *us = (unsigned char *)s;
-        size_t pos = string_reader_getpos(rd);
-        long csrc;
-        while ((csrc = *us++) != '\0') {
-                long c = string_reader_getc(rd);
-                if (c != csrc) {
-                        string_reader_setpos(rd, pos);
-                        return false;
-                }
-        }
-        return true;
-}
-
-/*
- * This assumes that the next 'e' or 'E' after number is an exponent;
- * it cannot be the start of a new token.
- */
 static ssize_t
-string_span_float(struct string_reader_t *rd,
-                  int *may_be_int, bool interpret_enums)
+string_span_float(const char *s, int *may_be_int, bool interpret_enums)
 {
         long c;
-        size_t startpos, n_ival, n_remval;
+        const char *ssave = s;
+        size_t n_ival, n_remval;
         bool maybeint = true;
 
-        startpos = string_reader_getpos(rd);
-        c = string_reader_getc(rd);
+        c = *s++;
         if (c != '+' && c != '-')
-                string_reader_ungetc(rd, c);
+                --s;
 
-        if (c >= 0 && interpret_enums) {
-                if (string_reader_match(rd, "inf")) {
-                        c = string_reader_getc(rd);
+        if (!c)
+                return -1;
+
+        if (c > 0 && interpret_enums) {
+                if (!strcmp("inf", s) || !strcmp("INF", s)) {
+                        s += 3;
+                        maybeint = false;
                         goto done;
                 }
-                if (string_reader_match(rd, "nan")) {
-                        c = string_reader_getc(rd);
+                if (!strcmp("nan", s) || !strcmp("INF", s)) {
+                        s += 3;
+                        maybeint = false;
                         goto done;
                 }
         }
 
         n_ival = 0;
         do {
-                c = string_reader_getc(rd);
+                c = *s++;
                 n_ival++;
         } while (c >= '0' && c <= '9');
         n_ival--;
@@ -176,10 +159,14 @@ string_span_float(struct string_reader_t *rd,
                 return -1;
 
         n_remval = 0;
+        /*
+         * TODO: We enforce LC_NUMERIC is "C", so make sure that is set
+         * at init time.
+         */
         if (c == '.') {
                 maybeint = false;
                 do {
-                        c = string_reader_getc(rd);
+                        c = *s++;
                         n_remval++;
                 } while (c >= '0' && c <= '9');
                 n_remval--;
@@ -189,25 +176,35 @@ string_span_float(struct string_reader_t *rd,
 
         if (c == 'e' || c == 'E') {
                 size_t n_expval;
+                const char *exp_start = s;
                 maybeint = false;
-                c = string_reader_getc(rd);
+                c = *s++;
                 if (c != '+' && c != '-')
-                        string_reader_ungetc(rd, c);
+                        --s;
 
                 n_expval = 0;
                 do {
-                        c = string_reader_getc(rd);
+                        c = *s++;
                         n_expval++;
                 } while (c >= '0' && c <= '9');
                 n_expval--;
+
+                /*
+                 * For "1.0e+A" the token is "1.0", leaving off at "e+A".
+                 * For "1.0e+1" the token is the whole thing.
+                 */
                 if (n_expval == 0)
-                        return -1;
+                        s = exp_start;
+                else
+                        maybeint = false;
         }
 
 done:
         if (may_be_int)
                 *may_be_int = maybeint;
-        return string_reader_getpos_lastread(rd, c) - startpos;
+        if (c >= 0)
+                s--;
+        return s - ssave;
 }
 
 /**
@@ -228,15 +225,13 @@ done:
 char *
 strtod_scanonly(const char *s, int *may_be_int, size_t len)
 {
-        struct string_reader_t rd;
         ssize_t nscanned;
 
-        string_reader_init_cstring(&rd, s, len);
         /*
          * FIXME: We're assuming this is called from tokenizer, hence
          * interpret_enums is false, but that may not forever be the case.
          */
-        nscanned = string_span_float(&rd, may_be_int, false);
+        nscanned = string_span_float(s, may_be_int, false);
         return nscanned < 0 ? NULL : (char *)s + nscanned;
 }
 
@@ -266,6 +261,9 @@ string_leading_ascii(Object *str)
                  * only bothers with ASCII, but that may change in the future.
                  * Since we only care about number conversion, convert any
                  * whitespace into ASCII ' '.
+                 *
+                 * TODO: Allow conversion of non-ASCII Unicode numbers to
+                 * whitespace.  ctype.c might support that in the future too.
                  */
                 if (evc_isspace(c))
                         buffer_putc(&b, ' ');

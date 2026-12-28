@@ -83,7 +83,7 @@ STRING_HELPER(find_idx)(const void *hsrc_, const void *nsrc_,
 
 static size_t
 STRING_HELPER(strip)(TYPE *src, size_t srclen, TYPE *skip,
-           size_t skiplen, size_t width, unsigned int flags,
+           size_t skiplen, unsigned int flags,
            size_t *new_end)
 {
         size_t new_start = 0;

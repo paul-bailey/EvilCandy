@@ -296,7 +296,7 @@ static Object *
 errmsg_from_format(const char *msg, va_list ap)
 {
         struct string_writer_t wr;
-        string_writer_init(&wr, 1);
+        string_writer_init(&wr);
         while (*msg) {
                 if (*msg == '%') {
                         msg++;

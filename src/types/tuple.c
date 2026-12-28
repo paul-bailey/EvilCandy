@@ -43,7 +43,7 @@ tuple_str(Object *t)
         recursion++;
 
         n = seqvar_size(t);
-        string_writer_init(&wr, 1);
+        string_writer_init(&wr);
         string_writer_append(&wr, '(');
 
         for (i = 0; i < n; i++) {

@@ -1,49 +1,63 @@
+/*
+ * XXX REVISIT: Used only by strto.c, and too awkwardly specific
+ * to be more general-purpose than that anyway.  It's meant to be able
+ * to abstract a C string and string object from the interface.  See
+ * where used in string_span_float.
+ */
 #ifndef EVC_STRING_READER_H
 #define EVC_STRING_READER_H
 
 #include <evilcandy/debug.h>
+#include <evilcandy/types/string.h>
+#include <evilcandy/var.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 struct string_reader_t {
-        const void *dat;
-        size_t wid;
+        const char *line;
+        Object *str;
         size_t len;
         size_t pos;
+        int cstr; /* true if C string, false if string object */
 };
-
-static inline long
-string_reader_getc__(size_t wid, const void *dat, size_t pos)
-{
-        if (wid == 1)
-                return (long)((uint8_t *)dat)[pos];
-        if (wid == 2)
-                return (long)((uint16_t *)dat)[pos];
-        bug_on(wid != 4);
-        return (long)((uint32_t *)dat)[pos];
-}
-
-/* types/string.c */
-extern void string_reader_init(struct string_reader_t *rd,
-                               Object *str, size_t startpos);
 
 static inline void
 string_reader_init_cstring(struct string_reader_t *rd,
                            const char *s, size_t len)
 {
-        rd->dat = s;
-        rd->wid = 1;
+        rd->line = s;
+        rd->str = NULL;
         rd->len = len;
         rd->pos = 0;
+        rd->cstr = 1;
+}
+
+static inline void
+string_reader_init(struct string_reader_t *rd, Object *str, size_t startpos)
+{
+        rd->line = NULL;
+        rd->str = str;
+        rd->len = seqvar_size(str);
+        if (startpos > rd->len)
+                startpos = rd->len;
+        rd->pos = startpos;
+        rd->cstr = 0;
 }
 
 static inline long
 string_reader_getc(struct string_reader_t *rd)
 {
+        long ret;
         if (rd->pos >= rd->len)
                 return -1L;
-        return string_reader_getc__(rd->wid, rd->dat, rd->pos++);
+
+        if (rd->cstr)
+                ret = rd->line[rd->pos];
+        else
+                ret = string_ord(rd->str, rd->pos);
+        rd->pos++;
+        return ret;
 }
 
 static inline void

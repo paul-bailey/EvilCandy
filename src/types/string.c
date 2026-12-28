@@ -5,7 +5,7 @@
  * first is the string objects's .s_utf8 field, a C-string containing only
  * ASCII or UTF-8 encoded characters.  string_cstring() returns this
  * (directly, not copied).  The second buffer is an array of Unicode
- * points, whose width is specified by the string's .s_width field.  For
+ * points, whose width is specified by EVC_UNICODE_WIDTH.  For
  * speed, the Unicode arrays are operated on the most.  The C string is
  * used for printing (since most every output takes UTF-8).
  *
@@ -98,13 +98,9 @@ isdigit_ascii(long pt)
 }
 
 static long
-string_getidx_raw(size_t width, const void *unicode, size_t idx)
+string_getidx_raw(const uint32_t *unicode, size_t idx)
 {
-        /*
-         * Repurpose this function, since the string_reader_t struct
-         * is not required for it.
-         */
-        return string_reader_getc__(width, unicode, idx);
+        return unicode[idx];
 }
 
 static long
@@ -112,63 +108,18 @@ string_getidx(Object *str, size_t idx)
 {
         bug_on((int)idx < 0);
         bug_on(idx >= seqvar_size(str));
-        return string_getidx_raw(string_width(str), string_data(str), idx);
+        return string_getidx_raw(string_data(str), idx);
 }
 
-static size_t
-maxchr_to_width(unsigned long maxchr)
-{
-        if (maxchr > 0xffff)
-                return 4;
-        if (maxchr > 0xff)
-                return 2;
-        return 1;
-}
-
-/* used to determine if a buffer needs to be down-sized */
-static size_t
-find_max_width(size_t width, const void *unicode,
-               size_t starti, size_t stopi)
-{
-        size_t i;
-        long maxchr = 0;
-        long thresh;
-
-        switch (width) {
-        case 1:
-                return 1; /* can't downsize */
-        case 2:
-                thresh = 0xff;
-                break;
-        case 4:
-                thresh = 0xffff;
-                break;
-        default:
-                thresh = 0;
-                bug();
-        }
-
-        if (width == 1)
-                return 1;
-
-        for (i = starti; i < stopi; i++) {
-                long v = string_getidx_raw(width, unicode, i);
-                if (v > thresh)
-                        return width;
-                if (v > maxchr)
-                        maxchr = v;
-        }
-        return maxchr_to_width(maxchr);
-}
-
+/* FIXME: worth it?  Maybe delete this */
 /* ONLY CALL THIS IF YOU ALREADY CONFIRMED THAT @p IS ALL ASCII */
 static Object *
 stringvar_from_ascii_(void *p, size_t len)
 {
         Object *ret = var_new(&StringType);
         struct stringvar_t *vs = V2STR(ret);
+        size_t i;
 
-        vs->s_width     = 1;
         vs->s_utf8_len  = len;
 
         vs->s_utf8 = emalloc(len + 1);
@@ -178,8 +129,33 @@ stringvar_from_ascii_(void *p, size_t len)
 
         vs->s_hash      = 0;
         vs->s_ascii     = 1;
-        vs->s_unicode   = vs->s_utf8;
+        vs->s_unicode   = emalloc(len * EVC_UNICODE_WIDTH);
+        for (i = 0; i < len; i++)
+                vs->s_unicode[i] = vs->s_utf8[i];
         seqvar_set_size(ret, len);
+        return ret;
+}
+
+/* calculate length of UTF-8 encoding, not counting nulchar terminator */
+static size_t
+calculate_utf8_length(const uint32_t *points, size_t nr_points)
+{
+        size_t ret = 0;
+        size_t i;
+
+        for (i = 0; i < nr_points; i++) {
+                uint32_t v = points[i];
+                if (v <= 0x7f) {
+                        ret++;
+                } else if (v <= 0x07ff) {
+                        ret += 2;
+                } else if (v <= 0xffff) {
+                        ret += 3;
+                } else {
+                        bug_on(v > 0x10ffff);
+                        ret += 4;
+                }
+        }
         return ret;
 }
 
@@ -192,65 +168,55 @@ stringvar_from_ascii_(void *p, size_t len)
  * @isascii:    Will store 'true' if @points are all ascii.
  */
 static char *
-string_encode_points_utf8(void *points, size_t width, size_t len,
+string_encode_points_utf8(void *points, size_t len,
                           size_t *enclen, int *isascii)
 {
-        size_t i, t_enclen, t_width;
-        struct string_writer_t wr;
+        size_t i, t_enclen;
         int ascii = 1;
         char *ret;
+        unsigned char *p;
 
-        /*
-         * Use the string_writer.c API, since it has some amortization
-         * when growing the array.  buffer.c does not.  We just need to
-         * be sure to not add any value greater than 255 and explicitly
-         * add the nulchar at the end.
-         *
-         * TODO: Add an alternate function which preallocates the buffer
-         * based on estimated UTF-8 length and run a benchmark test that
-         * compares the two routines against each other.
-         */
-        string_writer_init(&wr, 1);
+        t_enclen = calculate_utf8_length(points, len);
+
+        ret = emalloc(t_enclen + 1);
+        p = (unsigned char *)ret;
+
         for (i = 0; i < len; i++) {
-                long point = string_getidx_raw(width, points, i);
+                long point = string_getidx_raw(points, i);
                 if (point < 128) {
-                        string_writer_append(&wr, point);
+                        *p++ = point;
                         continue;
                 }
                 ascii = 0;
                 if (point <= 0x7ff) {
-                        string_writer_append(&wr, 0xc0 | (point >> 6));
-                        string_writer_append(&wr, 0x80 | (point & 0x3f));
+                        *p++ = 0xc0 | (point >> 6);
+                        *p++ = 0x80 | (point & 0x3f);
                 } else if (point <= 0xffff) {
-                        string_writer_append(&wr, 0xe0 | (point >> 12));
-                        string_writer_append(&wr, 0x80 | ((point >> 6) & 0x3f));
-                        string_writer_append(&wr, 0x80 | (point & 0x3f));
+                        *p++ = 0xe0 | (point >> 12);
+                        *p++ = 0x80 | ((point >> 6) & 0x3f);
+                        *p++ = 0x80 | (point & 0x3f);
                 } else {
-                        string_writer_append(&wr, 0xf0 | (point >> 18));
-                        string_writer_append(&wr, 0x80 | ((point >> 12) & 0x3f));
-                        string_writer_append(&wr, 0x80 | ((point >> 6) & 0x3f));
-                        string_writer_append(&wr, 0x80 | (point & 0x3f));
+                        *p++ = 0xf0 | (point >> 18);
+                        *p++ = 0x80 | ((point >> 12) & 0x3f);
+                        *p++ = 0x80 | ((point >> 6) & 0x3f);
+                        *p++ = 0x80 | (point & 0x3f);
                 }
         }
-        string_writer_append(&wr, 0);
+        /* nulchar terminator */
+        *p = 0;
 
-        ret = string_writer_finish(&wr, &t_width, &t_enclen);
+        bug_on((char *)p != ret + t_enclen);
+        bug_on(ret == NULL);
 
-        /* points's max char should have been checked by now so width=1 */
-        bug_on(t_width != 1 || t_enclen < 1 || ret == NULL);
-        (void)t_width;
-
-        /* "-1" because we added the terminating nulchar explicitly */
         if (enclen)
-                *enclen = t_enclen - 1;
+                *enclen = t_enclen;
         if (isascii)
                 *isascii = ascii;
         return ret;
 }
 
 static Object *
-stringvar_from_points(void *points, size_t width,
-                      size_t len, unsigned int flags)
+stringvar_from_points(uint32_t *points, size_t len, unsigned int flags)
 {
         Object *ret;
         int ascii;
@@ -265,28 +231,21 @@ stringvar_from_points(void *points, size_t width,
         if (!len && STRCONST_ID(mpty))
                 return VAR_NEW_REF(STRCONST_ID(mpty));
 
-        utf8 = string_encode_points_utf8(points, width, len,
+        utf8 = string_encode_points_utf8(points, len,
                                          &ascii_len, &ascii);
 
         ret = var_new(&StringType);
         vs = V2STR(ret);
 
-        vs->s_width     = width;
         vs->s_utf8_len  = ascii_len;
         vs->s_utf8      = utf8;
         vs->s_hash      = 0;
         vs->s_ascii     = ascii;
         seqvar_set_size(ret, len);
-        if (ascii) {
-                if (points && !(flags & SF_COPY))
-                        efree(points);
-                vs->s_unicode = vs->s_utf8;
+        if (!!(flags & SF_COPY)) {
+                vs->s_unicode = ememdup(points, len * EVC_UNICODE_WIDTH);
         } else {
-                if (!!(flags & SF_COPY)) {
-                        vs->s_unicode = ememdup(points, len * width);
-                } else {
-                        vs->s_unicode = points;
-                }
+                vs->s_unicode = points;
         }
         bug_on(!vs->s_unicode);
         bug_on(!vs->s_utf8);
@@ -315,7 +274,7 @@ stringvar_newf(char *cstr, size_t size)
         if (mem_is_ascii(cstr, size))
                 return stringvar_from_ascii_(cstr, size);
 
-        string_writer_init(&wr, 1);
+        string_writer_init(&wr);
         memset(&utf8_state, 0, sizeof(utf8_state));
         n = string_writer_decode(&wr, cstr, max, -1, CODEC_UTF8, &utf8_state);
         /*
@@ -332,14 +291,14 @@ stringvar_newf(char *cstr, size_t size)
  *      interpolate a string's backslash escapes
  */
 static enum result_t
-string_parse(const char *src, void **buf, size_t *width, size_t *len)
+string_parse(const char *src, void **buf, size_t *len)
 {
         unsigned int c, q;
         const unsigned char *s = (unsigned char *)src;
         struct string_writer_t wr;
         enum { BKSL = '\\', SQ = '\'', DQ = '"' };
 
-        string_writer_init(&wr, 1);
+        string_writer_init(&wr);
 
         q = *s++;
         bug_on(q != SQ && q != DQ);
@@ -481,7 +440,7 @@ again:
                 goto again;
         }
 
-        *buf = string_writer_finish(&wr, width, len);
+        *buf = string_writer_finish(&wr, len);
         return RES_OK;
 
 err:
@@ -489,43 +448,8 @@ err:
         return RES_ERROR;
 }
 
-static void *
-widen_buffer(Object *str, size_t width)
-{
-        unsigned char *tbuf, *src, *dst, *end;
-        size_t n, old_width;
-
-        old_width = string_width(str);
-        bug_on(old_width >= width);
-
-        n = seqvar_size(str);
-        tbuf = emalloc(n * width);
-
-        src = string_data(str);
-        dst = tbuf;
-        /* src end, not dst end */
-        end = src + n * old_width;
-        while (src < end) {
-                if (width == 2) {
-                        bug_on(old_width != 1);
-                        *(uint16_t *)dst = *(uint8_t *)src;
-                } else {
-                        bug_on(width != 4);
-                        if (old_width == 1) {
-                                *(uint32_t *)dst = *(uint8_t *)src;
-                        } else {
-                                bug_on(old_width != 2);
-                                *(uint32_t *)dst = *(uint16_t *)src;
-                        }
-                }
-                src += old_width;
-                dst += width;
-        }
-        return tbuf;
-}
-
 static bool
-match_here_anywidth(Object *haystack, Object *needle, size_t idx)
+match_here(Object *haystack, Object *needle, size_t idx)
 {
         size_t i, n = seqvar_size(needle);
         bug_on(!n);
@@ -539,54 +463,16 @@ match_here_anywidth(Object *haystack, Object *needle, size_t idx)
         return true;
 }
 
-
-#define STRING_HELPER(name_) name_##_8
-#define TYPE uint8_t
-#include "string_include.c.h"
-#undef STRING_HELPER
-#undef TYPE
-
-#define STRING_HELPER(name_) name_##_16
-#define TYPE uint16_t
-#include "string_include.c.h"
-#undef STRING_HELPER
-#undef TYPE
-
+/*
+ * TODO: string_include.c.h is an artifact of dynamic-width strings.
+ * Move these functions back into this file, since there is now
+ * only one implementation of each method.
+ */
 #define STRING_HELPER(name_) name_##_32
 #define TYPE uint32_t
 #include "string_include.c.h"
 #undef STRING_HELPER
 #undef TYPE
-
-
-/* only call this if needle has made the necessary resize */
-static ssize_t
-find_or_count_by_width(const void *haystack,
-                       const void *needle,
-                       size_t start,
-                       size_t stop,
-                       size_t needle_len,
-                       unsigned int flags,
-                       size_t width)
-{
-        ssize_t (*func)(const void *, const void *,
-                        size_t, size_t, size_t, unsigned int);
-        switch (width) {
-        case 1:
-                func = find_idx_8;
-                break;
-        case 2:
-                func = find_idx_16;
-                break;
-        case 4:
-                func = find_idx_32;
-                break;
-        default:
-                bug();
-                return -1;
-        }
-        return func(haystack, needle, start, stop, needle_len, flags);
-}
 
 /*
  * Return value depends on flags:
@@ -603,7 +489,8 @@ static ssize_t
 find_or_count_within(Object *haystack, Object *needle,
                      unsigned int flags, size_t startpos, size_t endpos)
 {
-        ssize_t hwid, nwid, hlen, nlen, idx;
+        ssize_t hlen, nlen, idx;
+        const uint32_t *nsrc, *hsrc;
 
         bug_on(!isvar_string(haystack));
         bug_on(!isvar_string(needle));
@@ -611,26 +498,16 @@ find_or_count_within(Object *haystack, Object *needle,
 
         hlen = endpos - startpos;
         nlen = seqvar_size(needle);
-        hwid = string_width(haystack);
-        nwid = string_width(needle);
 
         bug_on(!nlen);
 
-        if (hwid < nwid || hlen < nlen)
+        if (hlen < nlen)
                 return !!(flags & SF_COUNT) ? 0 : -1;
-        const unsigned char *nsrc, *hsrc;
-        if (hwid != nwid)
-                nsrc = widen_buffer(needle, hwid);
-        else
-                nsrc = string_data(needle);
+
+        nsrc = string_data(needle);
         hsrc = string_data(haystack);
 
-        idx = find_or_count_by_width(
-                                hsrc, nsrc, startpos, endpos,
-                                nlen, flags, hwid);
-
-        if (nsrc != string_data(needle))
-                efree((void *)nsrc);
+        idx = find_idx_32(hsrc, nsrc, startpos, endpos, nlen, flags);
 
         bug_on(idx >= (ssize_t)seqvar_size(haystack));
         return idx;
@@ -951,6 +828,7 @@ format2_g__(char *buf, size_t n, const char *fmt, ...)
 {
         va_list ap;
         va_start(ap, fmt);
+        /* XXX isn't this what evc_sprintf is for? */
         memset(buf, 0, n);
         vsnprintf(buf, n - 1, fmt, ap);
         va_end(ap);
@@ -1202,7 +1080,7 @@ string_printf(Object *self, Object *args, Object *kwargs)
 
         argi = 0;
         i = 0;
-        string_writer_init(&wr, string_width(self));
+        string_writer_init(&wr);
         while (i < n) {
                 unsigned long point = string_getidx(self, i++);
                 if (point == '%') {
@@ -1285,7 +1163,8 @@ static Object *
 string_getprop_width(Object *self)
 {
         bug_on(!isvar_string(self));
-        return intvar_new(string_width(self));
+        err_setstr(NotImplementedError, ".width attribute no longer supported");
+        return ErrorVar;
 }
 
 /*
@@ -1307,8 +1186,8 @@ static Object *
 string_lrstrip_(Frame *fr, unsigned int flags, const char *fmt)
 {
         Object *self, *arg, *ret;
-        void *src, *skip;
-        size_t srclen, skiplen, width, src_newend, src_newstart;
+        uint32_t *src, *skip;
+        size_t srclen, skiplen, src_newend, src_newstart;
         struct stringvar_t *vsrc, *vskip;
 
         arg = NULL;
@@ -1322,47 +1201,23 @@ string_lrstrip_(Frame *fr, unsigned int flags, const char *fmt)
         vsrc = V2STR(self);
         vskip = V2STR(arg);
 
-        if (vskip->s_width < vsrc->s_width) {
-                skip = widen_buffer(arg, vsrc->s_width);
-                src = vsrc->s_unicode;;
-                width = vsrc->s_width;
-        } else if (vskip->s_width > vsrc->s_width) {
-                skip = vskip->s_unicode;
-                src = widen_buffer(self, vskip->s_width);
-                width = vskip->s_width;
-        } else {
-                skip = vskip->s_unicode;
-                src = vsrc->s_unicode;
-                width = vsrc->s_width;
-        }
+        skip = vskip->s_unicode;
+        src = vsrc->s_unicode;
+
         srclen = seqvar_size(self);
         skiplen = seqvar_size(arg);
 
-        if (width == 4) {
-                src_newstart = strip_32(src, srclen, skip, skiplen,
-                                        width, flags, &src_newend);
-        } else if (width == 2) {
-                src_newstart = strip_16(src, srclen, skip, skiplen,
-                                        width, flags, &src_newend);
-        } else {
-                bug_on(width != 1);
-                src_newstart = strip_8(src, srclen, skip, skiplen,
-                                       width, flags, &src_newend);
-        }
+        src_newstart = strip_32(src, srclen, skip, skiplen,
+                                flags, &src_newend);
         bug_on(src_newstart > src_newend);
         if (src_newstart == src_newend) {
                 ret = VAR_NEW_REF(STRCONST_ID(mpty));
         } else {
-                /* Use original buffers, in case we had widened them. */
-                void *newp = voidp_add(vsrc->s_unicode,
-                                       vsrc->s_width * src_newstart);
-                ret = stringvar_from_points(newp, vsrc->s_width,
-                                            src_newend - src_newstart, SF_COPY);
+                uint32_t *newp = &vsrc->s_unicode[src_newstart];
+                ret = stringvar_from_points(newp,
+                                            src_newend - src_newstart,
+                                            SF_COPY);
         }
-        if (src != vsrc->s_unicode)
-                efree(src);
-        if (skip != vskip->s_unicode)
-                efree(skip);
         return ret;
 }
 
@@ -1406,59 +1261,41 @@ string_replace(Frame *fr)
 {
         struct string_writer_t wr;
         Object *haystack, *needle, *repl;
-        ssize_t hlen, nlen, hwid, nwid, start;
-        unsigned char *hsrc, *nsrc;
-        ssize_t wr_wid, idx;
+        ssize_t hlen, nlen, start;
+        uint32_t *hsrc, *nsrc;
+        ssize_t idx;
 
         if (vm_getargs(fr, FMT_2ARG_STRING("replace"),
                        &haystack, &needle, &repl) == RES_ERROR) {
                 return ErrorVar;
         }
 
-        nwid = string_width(needle);
-        hwid = string_width(haystack);
         nlen = seqvar_size(needle);
         hlen = seqvar_size(haystack);
 
-        if (hlen < nlen || hwid < nwid || nlen == 0)
+        if (hlen < nlen || nlen == 0)
                 return VAR_NEW_REF(haystack);
 
         hsrc = string_data(haystack);
-        if (nwid != hwid)
-                nsrc = widen_buffer(needle, hwid);
-        else
-                nsrc = string_data(needle);
+        nsrc = string_data(needle);
 
-        /*
-         * We don't know if repl will remove widest chars in haystack,
-         * nor do we know if repl, which could have larger chars, is
-         * even going to be inserted, so assume the smaller of the
-         * two sizes and correct ourselves later.
-         */
-        wr_wid = string_width(repl);
-        if (wr_wid > hwid)
-                wr_wid = hwid;
-        string_writer_init(&wr, wr_wid);
+        string_writer_init(&wr);
 
         start = 0;
-        idx = find_or_count_by_width(
-                        hsrc, nsrc, start, hlen, nlen, 0, wr_wid);
+        idx = find_idx_32(hsrc, nsrc, start, hlen, nlen, 0);
         while (idx >= 0) {
                 if (idx > start) {
                         string_writer_appendb(&wr, hsrc + start,
-                                              hwid, idx - start);
+                                              idx - start);
                 }
                 string_writer_append_strobj(&wr, repl);
                 start = idx + nlen;
                 if (start + nlen > hlen)
                         break;
-                idx = find_or_count_by_width(
-                                hsrc, nsrc, start, hlen, nlen, 0, wr_wid);
+                idx = find_idx_32(hsrc, nsrc, start, hlen, nlen, 0);
         }
         if (start < hlen)
-                string_writer_appendb(&wr, hsrc + start, hwid, hlen - start);
-        if (nsrc != string_data(needle))
-                efree(nsrc);
+                string_writer_appendb(&wr, hsrc + start, hlen - start);
         return stringvar_from_writer(&wr);
 }
 
@@ -1487,14 +1324,15 @@ string_lrjust_(Frame *fr, unsigned int flags, const char *fmt)
         if (newlen == selflen)
                 return VAR_NEW_REF(self);
 
-        string_writer_init(&wr, string_width(self));
+        string_writer_init(&wr);
         if (!!(flags & (SF_CENTER | SF_RIGHT))) {
                 while (padlen-- > 0)
                         string_writer_append(&wr, ' ');
         }
         string_writer_append_strobj(&wr, self);
-        bug_on(wr.pos_i < newlen && !!(flags & SF_RIGHT));
-        while (wr.pos_i < newlen) {
+        /* FIXME: Low-level string writer operation!! */
+        bug_on(wr.idx < newlen && !!(flags & SF_RIGHT));
+        while (wr.idx < newlen) {
                 string_writer_append(&wr, ' ');
         }
         return stringvar_from_writer(&wr);
@@ -1561,7 +1399,7 @@ string_join_iterable(Object *self, Object *other)
 {
         struct string_join_t data;
 
-        string_writer_init(&data.wr, string_width(self));
+        string_writer_init(&data.wr);
         data.self = self;
         data.idx = 0;
 
@@ -1581,7 +1419,7 @@ string_join_iterable(Object *self, Object *other)
 static Object *
 string_join_string(Object *self, Object *other)
 {
-        size_t i, n, width;
+        size_t i, n;
         struct string_writer_t wr;
 
         /* some_string.join('') ... pointless call, but allow it. */
@@ -1593,14 +1431,7 @@ string_join_string(Object *self, Object *other)
         if (n == 1 || seqvar_size(self) == 0)
                 return VAR_NEW_REF(other);
 
-        if (n > 2)
-                width = string_width(self);
-        else
-                width = 1;
-        if (width < string_width(other))
-                width = string_width(other);
-
-        string_writer_init(&wr, width);
+        string_writer_init(&wr);
         for (i = 0; i < n; i++) {
                 long point = string_getidx(other, i);
                 bug_on(point < 0L);
@@ -1646,7 +1477,7 @@ string_capitalize(Frame *fr)
         if (n == 1 && evc_isupper(point))
                 return VAR_NEW_REF(self);
 
-        string_writer_init(&wr, string_width(self));
+        string_writer_init(&wr);
         string_writer_append(&wr, evc_toupper(point));
         for (i = 1; i < n; i++) {
                 point = string_getidx(self, i);
@@ -1743,7 +1574,7 @@ string_expandtabs(Frame *fr)
                 return ErrorVar;
         }
 
-        string_writer_init(&wr, string_width(self));
+        string_writer_init(&wr);
         col = 0;
         nextstop = tabsize;
         for (i = 0; i < n; i++) {
@@ -1844,13 +1675,11 @@ string_lrpartition_(Frame *fr, unsigned int flags, const char *fmt)
                 td[1] = VAR_NEW_REF(STRCONST_ID(mpty));
                 td[2] = VAR_NEW_REF(STRCONST_ID(mpty));
         } else {
-                size_t wid = string_width(self);
-                unsigned char *points = string_data(self);
+                uint32_t *points = string_data(self);
                 if (idx == 0) {
                         td[0] = VAR_NEW_REF(STRCONST_ID(mpty));
                 } else {
-                        td[0] = stringvar_from_points(points, wid,
-                                                      idx, SF_COPY);
+                        td[0] = stringvar_from_points(points, idx, SF_COPY);
                 }
 
                 td[1] = VAR_NEW_REF(arg);
@@ -1860,9 +1689,8 @@ string_lrpartition_(Frame *fr, unsigned int flags, const char *fmt)
                         td[2] = VAR_NEW_REF(STRCONST_ID(mpty));
                 } else {
                         size_t len = seqvar_size(self) - idx;
-                        points += idx * wid;
-                        td[2] = stringvar_from_points(points, wid,
-                                                      len, SF_COPY);
+                        points += idx;
+                        td[2] = stringvar_from_points(points, len, SF_COPY);
                 }
         }
         return tup;
@@ -1941,7 +1769,7 @@ split_combine_right(Object *self, Object *sep, Object *array, ssize_t idx)
         ssize_t seplen = seqvar_size(sep);
         while (idx - seplen >= 0) {
                 idx -= seplen;
-                if (match_here_anywidth(self, sep, idx)) {
+                if (match_here(self, sep, idx)) {
                         array_append(array, STRCONST_ID(mpty));
                 } else {
                         idx += seplen;
@@ -1958,7 +1786,7 @@ split_combine_left(Object *self, Object *sep, Object *array,
         ssize_t seplen = seqvar_size(sep);
         while (idx + seplen < endpos) {
                 idx += seplen;
-                if (match_here_anywidth(self, sep, idx)) {
+                if (match_here(self, sep, idx)) {
                         array_append(array, STRCONST_ID(mpty));
                 } else {
                         idx -= seplen;
@@ -2135,15 +1963,14 @@ string_zfill(Frame *fr)
         nz -= src_size;
 
         plusminus = string_getidx(self, 0);
-        string_writer_init(&wr, 1);
+        string_writer_init(&wr);
         if (plusminus == '-' || plusminus == '+') {
                 string_writer_append(&wr, plusminus);
                 src_size--;
         }
         while (nz-- > 0)
                 string_writer_append(&wr, '0');
-        string_writer_appendb(&wr, string_data(self),
-                              string_width(self), src_size);
+        string_writer_appendb(&wr, string_data(self), src_size);
         return stringvar_from_writer(&wr);
 }
 
@@ -2289,8 +2116,7 @@ string_title(Frame *fr)
         if (vm_getargs(fr, "<s>[!]{!}:title", &self) == RES_ERROR)
                 return ErrorVar;
 
-        /* XXX: Do I know that evc_toupper/lower do not change width? */
-        string_writer_init(&wr, string_width(self));
+        string_writer_init(&wr);
         n = seqvar_size(self);
         first = true;
         for (i = 0; i < n; i++) {
@@ -2321,7 +2147,7 @@ string_to(Frame *fr, unsigned long (*cb)(unsigned long))
         if (vm_getargs(fr, "<s>[!]{!}:title", &self) == RES_ERROR)
                 return ErrorVar;
 
-        string_writer_init(&wr, string_width(self));
+        string_writer_init(&wr);
         n = seqvar_size(self);
         for (i = 0; i < n; i++) {
                 long point = string_getidx(self, i);
@@ -2411,36 +2237,32 @@ static struct type_method_t string_methods[] = {
 static Object *
 string_str(Object *v)
 {
-        struct buffer_t b;
-        size_t i, n, npts;
+        struct string_writer_t wr;
+        size_t i, n;
         enum { Q = '\'', BKSL = '\\' };
 
         bug_on(!isvar_string(v));
 
-        /*
-         * Since we're deliberately creating an all-ASCII string, we'll
-         * use the less cumbersome buffer_t instead of string_writer_t.
-         */
-        buffer_init(&b);
+        string_writer_init(&wr);
 
-        buffer_putc(&b, Q);
+        string_writer_append(&wr, Q);
         n = seqvar_size(v);
         for (i = 0; i < n; i++) {
                 long c = string_getidx(v, i);
                 bug_on(c < 0L);
                 if (c == Q) {
-                        buffer_putc(&b, BKSL);
-                        buffer_putc(&b, Q);
+                        string_writer_append(&wr, BKSL);
+                        string_writer_append(&wr, Q);
                 } else if (c == BKSL) {
-                        buffer_putc(&b, BKSL);
-                        buffer_putc(&b, BKSL);
+                        string_writer_append(&wr, BKSL);
+                        string_writer_append(&wr, BKSL);
                 } else if (c == '\0') {
-                        buffer_putc(&b, BKSL);
-                        buffer_putc(&b, '0');
+                        string_writer_append(&wr, BKSL);
+                        string_writer_append(&wr, '0');
                 } else if (c < 128 && evc_isspace(c)) {
                         switch (c) {
                         case ' ': /* this one's ok */
-                                buffer_putc(&b, c);
+                                string_writer_append(&wr, c);
                                 continue;
                         case '\n':
                                 c = 'n';
@@ -2458,45 +2280,48 @@ string_str(Object *v)
                                 c = 'r';
                                 break;
                         }
-                        buffer_putc(&b, BKSL);
-                        buffer_putc(&b, c);
+                        string_writer_append(&wr, BKSL);
+                        string_writer_append(&wr, c);
                 } else if (c < 128 && !evc_isgraph(c)) {
-                        buffer_putc(&b, BKSL);
-                        buffer_putc(&b, ((c >> 6) & 0x03) + '0');
-                        buffer_putc(&b, ((c >> 3) & 0x07) + '0');
-                        buffer_putc(&b, (c & 0x07) + '0');
+                        string_writer_append(&wr, BKSL);
+                        string_writer_append(&wr, ((c >> 6) & 0x03) + '0');
+                        string_writer_append(&wr, ((c >> 3) & 0x07) + '0');
+                        string_writer_append(&wr, (c & 0x07) + '0');
                 } else if (c >= 128) {
                         char buf[10];
-                        buffer_putc(&b, BKSL);
+                        string_writer_append(&wr, BKSL);
                         if (c > 0xffffu) {
                                 bug_on(!utf8_valid_unicode(c));
-                                buffer_putc(&b, 'U');
+                                string_writer_append(&wr, 'U');
                                 evc_sprintf(buf, sizeof(buf), "%08x", (int)c);
-                                buffer_puts(&b, buf);
+                                string_writer_appends(&wr, buf);
                         } else if (c > 0xffu) {
-                                buffer_putc(&b, 'u');
+                                string_writer_append(&wr, 'u');
                                 evc_sprintf(buf, sizeof(buf), "%04x", (int)c);
-                                buffer_puts(&b, buf);
+                                string_writer_appends(&wr, buf);
                         } else {
                                 /* XXX Hex is more compact than octal */
-                                buffer_putc(&b, ((c >> 6) & 0x03) + '0');
-                                buffer_putc(&b, ((c >> 3) & 0x07) + '0');
-                                buffer_putc(&b, (c & 0x07) + '0');
+                                string_writer_append(&wr, ((c >> 6) & 0x03) + '0');
+                                string_writer_append(&wr, ((c >> 3) & 0x07) + '0');
+                                string_writer_append(&wr, (c & 0x07) + '0');
                         }
                 } else {
-                        buffer_putc(&b, c);
+                        string_writer_append(&wr, c);
                 }
         }
-        buffer_putc(&b, Q);
-        npts = buffer_size(&b);
-        return stringvar_from_points(buffer_trim(&b), 1, npts, 0);
+        string_writer_append(&wr, Q);
+        return stringvar_from_writer(&wr);
 }
 
 static void
 string_reset(Object *str)
 {
         struct stringvar_t *vs = V2STR(str);
-        if (vs->s_unicode != vs->s_utf8 && vs->s_unicode != NULL)
+
+        /* artifact of earlier implementation */
+        bug_on((uintptr_t)vs->s_unicode == (uintptr_t)vs->s_utf8);
+
+        if (vs->s_unicode != NULL)
                 efree(vs->s_unicode);
         if (vs->s_utf8)
                 efree(vs->s_utf8);
@@ -2506,7 +2331,6 @@ Object *
 string_cat(Object *a, Object *b)
 {
         struct string_writer_t wr;
-        size_t wa, wb;
 
         if (!b)
                 return stringvar_from_ascii("");
@@ -2516,10 +2340,7 @@ string_cat(Object *a, Object *b)
                            "Mismatched types for + operation");
                 return ErrorVar;
         }
-        /* The concatenation width will be wider of the two */
-        wa = string_width(a);
-        wb = string_width(b);
-        string_writer_init(&wr, wa > wb ? wa : wb);
+        string_writer_init(&wr);
         string_writer_append_strobj(&wr, a);
         string_writer_append_strobj(&wr, b);
         return stringvar_from_writer(&wr);
@@ -2533,11 +2354,28 @@ string_cmpeq(Object *a, Object *b, bool *result)
         return RES_OK;
 }
 
+/*
+ * Since memcmp operates on a byte-by-bytes basis...
+ * @len is number of 32-bit words, not number of bytes.
+ */
+static int
+string_cmp_u32(const uint32_t *a, const uint32_t *b, size_t len)
+{
+        size_t i;
+        for (i = 0; i < len; i++) {
+                if (a[i] > b[i])
+                        return 1;
+                else if (b[i] > a[i])
+                        return -1;
+        }
+        return 0;
+}
+
 static enum result_t
 string_cmp(Object *a, Object *b, int *result)
 {
-        const char *sa, *sb;
         size_t na, nb;
+        const uint32_t *sa, *sb;
 
         /*
          * XXX: I probably debugged all the corner cases where a string's
@@ -2545,15 +2383,15 @@ string_cmp(Object *a, Object *b, int *result)
          * to go into the C strings.
          */
         bug_on(!isvar_string(a) || !isvar_string(b));
-        sa = string_cstring(a);
-        sb = string_cstring(b);
+        sa = string_data(a);
+        sb = string_data(b);
         if (sa == sb) {
                 *result = 0;
                 return RES_OK;
         }
 
-        na = string_nbytes(a);
-        nb = string_nbytes(b);
+        na = seqvar_size(a);
+        nb = seqvar_size(b);
         if (na != nb) {
                 int ret;
                 size_t cmpsize = na > nb ? nb : na;
@@ -2561,7 +2399,7 @@ string_cmp(Object *a, Object *b, int *result)
                         *result = na ? 1 : -1;
                         return RES_OK;
                 }
-                ret = memcmp(sa, sb, cmpsize);
+                ret = string_cmp_u32(sa, sb, cmpsize);
                 if (!ret) {
                         *result = na > nb ? 1 : -1;
                         return RES_OK;
@@ -2573,7 +2411,7 @@ string_cmp(Object *a, Object *b, int *result)
         if (!na)
                 *result = nb ? -1 : 0;
         else
-                *result = memcmp(sa, sb, na);
+                *result = string_cmp_u32(sa, sb, na);
         return RES_OK;
 }
 
@@ -2622,7 +2460,7 @@ string_getslice(Object *str, ssize_t start, ssize_t stop, ssize_t step)
          * therefore the RAM saved outweighs the overhead of an an
          * occasional "oops, we need to resize."
          */
-        string_writer_init(&wr, 1);
+        string_writer_init(&wr);
         cmp = (start < stop) ? slice_cmp_lt : slice_cmp_gt;
 
         while (cmp(start, stop)) {
@@ -2639,6 +2477,7 @@ static Object *
 string_getitem(Object *str, size_t idx)
 {
         long point;
+        uint32_t pts[1];
 
         bug_on(!isvar_string(str));
         bug_on(idx >= seqvar_size(str));
@@ -2649,16 +2488,8 @@ string_getitem(Object *str, size_t idx)
         point = string_getidx(str, idx);
         bug_on(point < 0L || !utf8_valid_unicode(point));
 
-        if (point > 0xffff) {
-                uint32_t pts = point;
-                return stringvar_from_points(&pts, 4, 1, SF_COPY);
-        } else if (point > 0xff) {
-                uint16_t pts = point;
-                return stringvar_from_points(&pts, 2, 1, SF_COPY);
-        } else {
-                uint8_t pts = point;
-                return stringvar_from_points(&pts, 1, 1, SF_COPY);
-        }
+        pts[0] = point;
+        return stringvar_from_points(pts, 1, SF_COPY);
 }
 
 static bool
@@ -2757,6 +2588,10 @@ string_writer_decode_ascii(struct string_writer_t *wr,
                 n = max;
         end = u8 + n;
 
+        /*
+         * XXX: Remove this from string_writer.c, better to find the
+         * fault here than there.
+         */
         u8 += string_writer_get_ascii(wr, u8, n);
         if (u8 != end) {
                 err_ord(CODEC_ASCII, u8[0]);
@@ -2993,21 +2828,6 @@ string_get_iter(Object *str)
  * *********************************************************************/
 
 static Object *
-string_err_ord(int codec)
-{
-        /*
-         * XXX: We're already in an error state, so maybe immitate Python
-         * and seek the first out-of-range Unicode point for the message.
-         */
-        char codecbuf[16];
-        if (codec >= 0)
-                codec_str(codec, codecbuf, sizeof(codecbuf));
-        err_setstr(ValueError, "Cannot encode as %s: ordinal out of range",
-                   codecbuf);
-        return ErrorVar;
-}
-
-static Object *
 string_encode_utf8(Object *str)
 {
         /*
@@ -3024,19 +2844,47 @@ string_encode_utf8(Object *str)
                             string_nbytes(str));
 }
 
+/* raises exception if return value is RES_ERROR */
+static enum result_t
+check_maxchr(Object *str, uint32_t maxchr, int encoding)
+{
+        /*
+         * FIXME: We should save maxchr at string creation time so we
+         * don't have to do this.
+         */
+        size_t i, nr_points = seqvar_size(str);
+
+        for (i = 0; i < nr_points; i++) {
+                long pt;
+                if ((pt = string_getidx(str, i)) > maxchr) {
+                        err_ord(encoding, pt);
+                        return RES_ERROR;
+                }
+        }
+        return RES_OK;
+}
+
 static Object *
 string_encode_latin1(Object *str)
 {
-        if (string_width(str) > 1)
-                return string_err_ord(CODEC_LATIN1);
-        return bytesvar_new(string_data(str), seqvar_size(str));
+        unsigned char *buf;
+        size_t i, size;
+
+        if (check_maxchr(str, 255, CODEC_LATIN1) == RES_ERROR)
+                return ErrorVar;
+
+        size = seqvar_size(str);
+        buf = emalloc(size);
+        for (i = 0; i < size; i++)
+                buf[i] = string_getidx(str, i);
+        return bytesvar_nocopy(buf, size);
 }
 
 static Object *
 string_encode_ascii(Object *str)
 {
-        if (!string_isascii(str))
-                return string_err_ord(CODEC_ASCII);
+        if (check_maxchr(str, 127, CODEC_ASCII) == RES_ERROR)
+                return ErrorVar;
         return bytesvar_new((const unsigned char *)string_cstring(str),
                             string_nbytes(str));
 }
@@ -3079,38 +2927,23 @@ string_encode(Object *str, int encoding)
 void
 string_writer_append_strobj(struct string_writer_t *wr, Object *str)
 {
-        string_writer_appendb(wr, string_data(str),
-                              string_width(str), seqvar_size(str));
-}
-
-void
-string_reader_init(struct string_reader_t *rd,
-                   Object *str, size_t startpos)
-{
-        bug_on(!isvar_string(str));
-        rd->dat = string_data(str);
-        rd->wid = string_width(str);
-        rd->len = seqvar_size(str);
-        if (startpos > rd->len)
-                startpos = rd->len;
-        rd->pos = startpos;
+        string_writer_appendb(wr, string_data(str), seqvar_size(str));
 }
 
 /* like strchr, but for string objects, and only returns truth value */
 bool
 string_chr(Object *str, long pt)
 {
-        size_t i, n, w;
+        size_t i, n;
         void *p;
 
         bug_on(!isvar_string(str));
 
         n = seqvar_size(str);
-        w = string_width(str);
         p = string_data(str);
 
         for (i = 0; i < n; i++) {
-                if (string_getidx_raw(w, p, i) == pt)
+                if (string_getidx_raw(p, i) == pt)
                         return true;
         }
 
@@ -3156,9 +2989,9 @@ string_slide(Object *str, Object *delims, size_t pos)
 Object *
 stringvar_from_writer(struct string_writer_t *wr)
 {
-        size_t width, len;
-        void *buf = string_writer_finish(wr, &width, &len);
-        return stringvar_from_points(buf, width, len, 0);
+        size_t len;
+        void *buf = string_writer_finish(wr, &len);
+        return stringvar_from_points(buf, len, 0);
 }
 
 /*
@@ -3172,9 +3005,8 @@ stringvar_from_writer(struct string_writer_t *wr)
 Object *
 stringvar_from_substr(Object *old, size_t start, size_t stop)
 {
-        size_t width, maxwidth, len;
-        void *buf;
-        Object *ret;
+        size_t len;
+        uint32_t *buf;
 
         bug_on(start >= seqvar_size(old));
         bug_on(stop > seqvar_size(old));
@@ -3186,31 +3018,10 @@ stringvar_from_substr(Object *old, size_t start, size_t stop)
                 return stringvar_from_ascii("");
         }
 
-        width = string_width(old);
         len  = stop - start;
-        buf = voidp_add(string_data(old), start * width);
-        /*
-         * Quickly scan unicode to determine if width of substring
-         * does not need to shrink.  If not, we can call the quicker
-         * stringvar_from_points.
-         *
-         * We need the Unicode-array's width to be form-fitting, not
-         * only because it saves space, but two strings with the
-         * same array of Unicode points need to have matching widths,
-         * or else a comparison could yield a false negative.
-         */
-        maxwidth = find_max_width(width, buf, start, stop);
-        if (maxwidth != width) {
-                /*
-                 * Substring does not contain widest chars in @old.
-                 * We need to resize, which getslice will do.
-                 */
-                bug_on(maxwidth > width);
-                ret = string_getslice(old, start, stop, 1);
-        } else {
-                ret = stringvar_from_points(buf, width, len, SF_COPY);
-        }
-        return ret;
+        buf = string_data(old);
+
+        return stringvar_from_points(buf + start, len, SF_COPY);
 }
 
 /*
@@ -3314,14 +3125,14 @@ stringvar_from_format(const char *fmt, ...)
 Object *
 stringvar_from_source(const char *tokenstr, bool imm)
 {
-        size_t width, len;
+        size_t len;
         enum result_t status;
         void *buf;
 
-        status = string_parse(tokenstr, &buf, &width, &len);
+        status = string_parse(tokenstr, &buf, &len);
         if (status != RES_OK)
                 return ErrorVar;
-        return stringvar_from_points(buf, width, len, 0);
+        return stringvar_from_points(buf, len, 0);
 }
 
 /**
@@ -3396,7 +3207,7 @@ stringvar_from_binary(const void *data, size_t n, int encoding)
 
         memset(&state, 0, sizeof(state));
 
-        string_writer_init(&wr, 1);
+        string_writer_init(&wr);
         res = string_writer_decode(&wr, data, n, -1, encoding, &state);
         if (res != n || state.state != UTF8_STATE_ASCII) {
                 /* Do not accept stragglers */
@@ -3447,7 +3258,7 @@ string_format(Object *str, Object *tup)
         nt = seqvar_size(tup);
         i = 0;
         argi = 0;
-        string_writer_init(&wr, string_width(str));
+        string_writer_init(&wr);
         while (i < n) {
                 long point = string_getidx(str, i++);
                 if (point == '{' && i < n) {
@@ -3511,21 +3322,8 @@ bad_format:
 hash_t
 string_update_hash__(Object *v)
 {
-        hash_t h;
-        switch (string_width(v)) {
-        case 1:
-                h = fnv_hash(string_data(v), seqvar_size(v));
-                break;
-        case 2:
-                h = fnv_hash_u16(string_data(v), seqvar_size(v));
-                break;
-        case 4:
-                h = fnv_hash_u32(string_data(v), seqvar_size(v));
-                break;
-        default:
-                bug();
-                return HASH_ERROR; /* sure why not */
-        }
+        hash_t h = fnv_hash_u32(string_data(v), seqvar_size(v));
+        bug_on(h == HASH_ERROR);
         V2STR(v)->s_hash = h;
         return h;
 }

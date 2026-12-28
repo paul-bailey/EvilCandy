@@ -356,7 +356,7 @@ set_str(Object *set)
         if (seqvar_size(set) == 0)
                 return VAR_NEW_REF(STRCONST_ID(emptyset));
 
-        string_writer_init(&wr, 1);
+        string_writer_init(&wr);
         string_writer_appends(&wr, "{");
         for (i = 0; i < n; i++) {
                 Object *repr;

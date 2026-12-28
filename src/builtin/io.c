@@ -984,7 +984,7 @@ text_read(struct textfile_t *txt, ssize_t nr_points)
         struct string_writer_t wr;
         bool at_eof = false;
 
-        string_writer_init(&wr, 1);
+        string_writer_init(&wr);
         remaining = nr_points;
         for (;;) {
                 /* check if entire read amount is in buffer */
@@ -1098,7 +1098,7 @@ do_text_readline(Frame *fr)
                 return ErrorVar;
         }
 
-        string_writer_init(&wr, 1);
+        string_writer_init(&wr);
         while (1) {
                 ssize_t nread;
                 if (txt->ft_buf) {

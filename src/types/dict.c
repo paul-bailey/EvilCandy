@@ -609,7 +609,7 @@ dict_str(Object *o)
         if (dict_lock(d) == RES_ERROR)
                 return VAR_NEW_REF(STRCONST_ID(locked_dict_str));
 
-        string_writer_init(&wr, 1);
+        string_writer_init(&wr);
         string_writer_append(&wr, '{');
 
         count = 0;

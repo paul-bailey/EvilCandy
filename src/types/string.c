@@ -123,7 +123,7 @@ stringvar_from_ascii_(const char *p, size_t len)
 
         vs->s_hash      = 0;
         vs->s_ascii     = 1;
-        vs->s_unicode   = emalloc(len * EVC_UNICODE_WIDTH);
+        vs->s_unicode   = emalloc(len * sizeof(*vs->s_unicode));
         for (i = 0; i < len; i++)
                 vs->s_unicode[i] = vs->s_utf8[i];
         seqvar_set_size(ret, len);
@@ -237,7 +237,7 @@ stringvar_from_points(uint32_t *points, size_t len, unsigned int flags)
         vs->s_ascii     = ascii;
         seqvar_set_size(ret, len);
         if (!!(flags & SF_COPY)) {
-                vs->s_unicode = ememdup(points, len * EVC_UNICODE_WIDTH);
+                vs->s_unicode = ememdup(points, len * sizeof(*vs->s_unicode));
         } else {
                 vs->s_unicode = points;
         }

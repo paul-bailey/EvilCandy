@@ -12,12 +12,6 @@
 #include <string.h>
 
 /*
- * FIXME: move EVC_UNICODE_WIDTH to evilcandy/enums.h
- * so I don't have to include this internal header here.
- */
-#include <internal/types/string.h>
-
-/*
  * string_writer_init - Initialize a string writer.
  * @wr: Writer to initialize
  */
@@ -81,11 +75,11 @@ string_writer_preallocate(struct string_writer_t *wr, size_t nr_elem)
                 if (nr_alloc < baseline)
                         fail("allocation grow size exceeds size_t");
         }
-        if (nr_alloc > SIZE_MAX / EVC_UNICODE_WIDTH)
+        if (nr_alloc > SIZE_MAX / sizeof(*wr->pts))
                 fail("Cannot allocate any more Unicode points");
 
         wr->n_alloc = nr_alloc;
-        wr->pts = erealloc(wr->pts, wr->n_alloc * EVC_UNICODE_WIDTH);
+        wr->pts = erealloc(wr->pts, wr->n_alloc * sizeof(*wr->pts));
 }
 
 /**
@@ -128,7 +122,7 @@ string_writer_appendb(struct string_writer_t *wr,
         if (!len)
                 return;
         string_writer_preallocate(wr, len);
-        memcpy(&wr->pts[wr->idx], buf, len * EVC_UNICODE_WIDTH);
+        memcpy(&wr->pts[wr->idx], buf, len * sizeof(*buf));
         wr->idx += len;
 }
 
@@ -175,7 +169,7 @@ string_writer_finish(struct string_writer_t *wr, size_t *len)
                 return NULL;
         }
 
-        return erealloc(wr->pts, wr->idx * EVC_UNICODE_WIDTH);
+        return erealloc(wr->pts, wr->idx * sizeof(*wr->pts));
 }
 
 /**

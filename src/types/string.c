@@ -463,16 +463,112 @@ match_here(Object *haystack, Object *needle, size_t idx)
         return true;
 }
 
+static bool
+match_here_32(const uint32_t *a, const uint32_t *b, size_t size)
+{
+        size_t i;
+        /*
+         * only for 'find' functions: we already confirmed
+         * index zero matches, so only check from index 1.
+         */
+        for (i = 0; i < size; i++) {
+                if (a[i] != b[i])
+                        return false;
+        }
+        return true;
+}
+
 /*
- * TODO: string_include.c.h is an artifact of dynamic-width strings.
- * Move these functions back into this file, since there is now
- * only one implementation of each method.
+ * For scenarios where @nsrc is really long, I could speed this up
+ * dramatically using the Boyer-Moore Horspool algorithm.  The problem
+ * is, since we're dealing with Unicode instead of ASCII, I cannot
+ * naively use a 256-byte table.  I would have to build up a hash table
+ * or array-mapped trie.  99% of the time, any speed advantage I could
+ * get from that would be completely lost due to overhead.  So I'm
+ * keeping the algorithm basic.
  */
-#define STRING_HELPER(name_) name_##_32
-#define TYPE uint32_t
-#include "string_include.c.h"
-#undef STRING_HELPER
-#undef TYPE
+static ssize_t
+lfind_idx_32(const uint32_t *hsrc, const uint32_t *nsrc,
+             size_t start, size_t stop, size_t nlen, unsigned int flags)
+{
+        size_t i;
+        ssize_t count = 0;
+        bool counting = !!(flags & SF_COUNT);
+        for (i = start; i < stop + 1 - nlen; i++) {
+                if (hsrc[i] == nsrc[0]) {
+                        if (nlen == 1 ||
+                            match_here_32(&hsrc[i+1], &nsrc[1], nlen - 1)) {
+                                if (!counting)
+                                        return i;
+                                i += nlen - 1;
+                                count++;
+                                continue;
+                        }
+                }
+        }
+        return counting ? count : -1;
+}
+
+static ssize_t
+rfind_idx_32(const uint32_t *hsrc, const uint32_t *nsrc,
+             size_t start, size_t stop, size_t nlen)
+{
+        ssize_t i;
+        for (i = stop - nlen; i >= (ssize_t)start; i--) {
+                if (hsrc[i] == nsrc[0]) {
+                        if (nlen == 1)
+                                return i;
+                        if (match_here_32(&hsrc[i+1], &nsrc[1], nlen - 1))
+                                return i;
+                }
+        }
+        return -1;
+}
+
+static ssize_t
+find_idx_32(const uint32_t *hsrc, const uint32_t *nsrc,
+            size_t start, size_t stop, size_t nlen, unsigned int flags)
+{
+        bug_on(stop < start);
+        if (!!(flags & SF_RIGHT)) {
+                return rfind_idx_32(hsrc, nsrc, start, stop, nlen);
+        } else {
+                return lfind_idx_32(hsrc, nsrc, start, stop, nlen, flags);
+        }
+}
+
+static size_t
+strip_32(uint32_t *src, size_t srclen, uint32_t *skip,
+         size_t skiplen, unsigned int flags, size_t *new_end)
+{
+        size_t new_start = 0;
+        if (!(flags & SF_RIGHT)) {
+                size_t i, j;
+                for (i = 0; i < srclen; i++) {
+                        for (j = 0; j < skiplen; j++) {
+                                if (src[i] == skip[j])
+                                        break;
+                        }
+                        if (j == skiplen)
+                                break;
+                }
+                new_start = i;
+        }
+        *new_end = srclen;
+        if (!!(flags & (SF_CENTER|SF_RIGHT))) {
+                size_t i, j;
+                for (i = srclen - 1; (ssize_t)i >= new_start; i--) {
+                        for (j = 0; j < skiplen; j++) {
+                                if (src[i] == skip[j])
+                                        break;
+                        }
+                        if (j == skiplen)
+                                break;
+                }
+                *new_end = i + 1;
+        }
+        return new_start;
+}
 
 /*
  * Return value depends on flags:

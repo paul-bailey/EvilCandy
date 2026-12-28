@@ -337,7 +337,6 @@ evilcandy_docs = \
 # but I can't put it in noinst_HEADERS, because then `make headercheck`
 # will fail.
 EXTRA_DIST = \
-        src/types/string_include.c.h \
         tools/instructions \
         tools/tokens \
         tests/testsuite.evc \

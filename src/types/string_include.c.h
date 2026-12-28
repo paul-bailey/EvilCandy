@@ -7,7 +7,7 @@ STRING_HELPER(match_here)(const TYPE *a, const TYPE *b, size_t size)
          * only for 'find' functions: we already confirmed
          * index zero matches, so only check from index 1.
          */
-        for (i = 1; i < size; i++) {
+        for (i = 0; i < size; i++) {
                 if (a[i] != b[i])
                         return false;
         }

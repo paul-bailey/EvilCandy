@@ -24,7 +24,7 @@ string_writer_init(struct string_writer_t *wr)
 
 /**
  * string_writer_get_ascii - fill leading characters of @buf into
- *                      @wr if they are ASCII.
+ *                           @wr if they are ASCII.
  * @wr: String writer to fill
  * @buf: Buffer to get characters from
  * @max: Size of buf.

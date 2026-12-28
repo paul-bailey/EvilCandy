@@ -1,25 +1,17 @@
 /*
  * string.c - Built-in methods for string data types
  *
- * Strings have two buffers (unless they happen to be 100%-ASCII). The
- * first is the string objects's .s_utf8 field, a C-string containing only
- * ASCII or UTF-8 encoded characters.  string_cstring() returns this
- * (directly, not copied).  The second buffer is an array of Unicode
- * points, whose width is specified by EVC_UNICODE_WIDTH.  For
- * speed, the Unicode arrays are operated on the most.  The C string is
- * used for printing (since most every output takes UTF-8).
+ * Strings have two buffers. The first is the string objects's .s_utf8 field, a
+ * C-string containing only ASCII or UTF-8 encoded characters.  string_cstring()
+ * returns this (directly, not copied).  The second buffer is an array of
+ * Unicode points, whose width is specified by EVC_UNICODE_WIDTH.  For speed,
+ * the Unicode arrays are operated on the most.  The C string is used for
+ * printing (since most every output takes UTF-8).
  *
  * seqvar_size(str) measures number of Unicode points, not the number of
  * encoded C-string bytes.  For the latter, use string_nbytes().  If
  * string_nbytes(str) does not match strlen(string_cstring(str)), it
  * means that 'str' has embedded nullchars.
- *
- * If any .s_utf8 field is not properly UTF-8 encoded, then different Objects
- * with the exact same Unicode points could end up with different hashes.
- * So these all MUST have proper encoding.  stringvar_from_source() will
- * take care of this for literal expressions in user code, but all other
- * string-creation functions, which are for internal use, assume that the
- * argument is properly-encoded already.
  *
  * creation for INTERNAL use:
  *      stringvar_new()
@@ -31,8 +23,8 @@
  * creation from USER literal:
  *      stringvar_from_source()
  *
- * Other creation methods are from existing string or using the string-
- * writer API.
+ * Other creation methods are from existing string or using the string_writer.c
+ * API.
  */
 #include <evilcandy/debug.h>
 #include <evilcandy/string_writer.h>
@@ -2467,11 +2459,6 @@ string_cmp(Object *a, Object *b, int *result)
         size_t na, nb;
         const uint32_t *sa, *sb;
 
-        /*
-         * XXX: I probably debugged all the corner cases where a string's
-         * Unicode array has a larger width than it needs.  So no need
-         * to go into the C strings.
-         */
         bug_on(!isvar_string(a) || !isvar_string(b));
         sa = string_data(a);
         sb = string_data(b);
@@ -2923,16 +2910,6 @@ string_get_iter(Object *str)
 static Object *
 string_encode_utf8(Object *str)
 {
-        /*
-         * TODO: In the future, .s_utf8 may be an on-demand thing, so we'd
-         * instead have something like:
-         *
-         *      size_t size;
-         *      void *buf = string_encode_points_utf8(
-         *                      string_data(str), string_width(str),
-         *                      seqvar_size(str), &size, NULL);
-         *      return bytesvar_new(buf, size);
-         */
         return bytesvar_new((const unsigned char *)string_cstring(str),
                             string_nbytes(str));
 }

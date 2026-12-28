@@ -115,25 +115,6 @@ string_writer_appends(struct string_writer_t *wr, const char *cstr)
         }
 }
 
-static long
-string_writer_getidx(struct string_writer_t *wr, size_t idx)
-{
-        bug_on(idx >= string_writer_size(wr));
-        return wr->pts[idx];
-}
-
-/*
- * helper to string_writer_swap, only called if @idx is known
- * to be in range
- */
-static void
-string_writer_setidx(struct string_writer_t *wr,
-                     size_t idx, unsigned long point)
-{
-        bug_on(idx >= string_writer_size(wr));
-        wr->pts[idx] = point;
-}
-
 /**
  * string_writer_appendb - Append a Unicode array
  * @wr: Writer to append to
@@ -163,19 +144,15 @@ string_writer_appendb(struct string_writer_t *wr,
 enum result_t
 string_writer_swapchars(struct string_writer_t *wr, size_t apos, size_t bpos)
 {
-        long apoint, bpoint;
+        long tmp;
         size_t size = string_writer_size(wr);
         if (apos >= size || bpos >= size)
                 return RES_ERROR;
 
-        bug_on(apos >= string_writer_size(wr) ||
-               bpos >= string_writer_size(wr));
+        tmp = wr->pts[apos];
+        wr->pts[apos] = wr->pts[bpos];
+        wr->pts[bpos] = tmp;
 
-        apoint = string_writer_getidx(wr, apos);
-        bpoint = string_writer_getidx(wr, bpos);
-
-        string_writer_setidx(wr, apos, bpoint);
-        string_writer_setidx(wr, bpos, apoint);
         return RES_OK;
 }
 

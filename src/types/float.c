@@ -268,10 +268,9 @@ float_create(Frame *fr)
         } else if (isvar_string(arg)) {
                 size_t pos;
                 double d;
-                pos = string_slide(arg, NULL, 0);
                 if (string_tod(arg, &pos, &d) == RES_ERROR)
                         goto badstring;
-                if (string_slide(arg, NULL, pos) != seqvar_size(arg))
+                if (pos != seqvar_size(arg))
                         goto badstring;
                 return floatvar_new(d);
         } else {

@@ -1,6 +1,8 @@
 /*
  * strto.c - String to something something code
  */
+#include <evilcandy/evc_ctype.h>
+#include <evilcandy/ewrappers.h>
 #include <evilcandy/strto.h>
 #include <evilcandy/string_reader.h>
 #include <evilcandy/enums.h>
@@ -238,56 +240,89 @@ strtod_scanonly(const char *s, int *may_be_int, size_t len)
         return nscanned < 0 ? NULL : (char *)s + nscanned;
 }
 
+/*
+ * TODO: Move this to string.c so we can bypass string_ord() and use
+ * string data directly.
+ */
+static char *
+string_leading_ascii(Object *str)
+{
+        /*
+         * TODO: Support underscore visual separators by keeping a state
+         * of which are valid or not, then skipping over them so clib strtod
+         * will process them correctly.  Decide what to do about commas.
+         */
+        size_t i, len;
+        struct buffer_t b;
+
+        len = seqvar_size(str);
+        buffer_init(&b);
+        for (i = 0; i < len; i++) {
+                long c = string_ord(str, i);
+                if (!c)
+                        goto err;
+                /*
+                 * Allow sliding over non-ASCII whitespace.  ctype.c currently
+                 * only bothers with ASCII, but that may change in the future.
+                 * Since we only care about number conversion, convert any
+                 * whitespace into ASCII ' '.
+                 */
+                if (evc_isspace(c))
+                        buffer_putc(&b, ' ');
+                else if (c > 127)
+                        break;
+                else
+                        buffer_putc(&b, c);
+        }
+
+        if (i == 0)
+                goto err;
+        return buffer_trim(&b);
+
+err:
+        buffer_free(&b);
+        return NULL;
+}
+
 /**
  * string_tod - Like evc_strtod, but for string objects
  * @str: String object expressing floating point value
- * @pos: Start position.  This may not be NULL.  It will store the final
- *       position as well.
+ * @pos: Output.  This may not be NULL.  It will store the final
+ *        position as well.
  * @result: Result
  *
  * Return: RES_ERROR or RES_OK.  No exception will be set.
  *
- * Notes:
- *      1. This does not slide across any leading whitespace.
- *      2. Integer expressions will be interpreted as floating-point
- *         values.
+ * This interprets only the leading ASCII or whitespace characters.
+ * If any non-ASCII Unicode characters exist, the @pos output will point
+ * to no later than the first non-ASCII and non-whitespace character.
+ * Any embedded nulchars in these leading characters is considered an
+ * error.
+ *
+ * As an output, @pos will point to the first non-whitespace character
+ * after the interpreted floating-point number, or to the end of the
+ * string if no additional characters exist.
  */
 enum result_t
 string_tod(Object *str, size_t *pos, double *reslt)
 {
-        struct buffer_t b;
-        struct string_reader_t rd;
         double d;
-        char *endptr;
-        enum result_t ret;
-        size_t i;
-        ssize_t nscanned;
+        char *endptr, *buf, *s;
 
-        string_reader_init(&rd, str, *pos);
-        /* Interpret ints as floats */
-        nscanned = string_span_float(&rd, NULL, true);
-        /* == 0 is just as much of an error */
-        if (nscanned <= 0)
+        buf = s = string_leading_ascii(str);
+        if (!s)
                 return RES_ERROR;
-        string_reader_init(&rd, str, *pos);
-        buffer_init(&b);
-        for (i = 0; i < nscanned; i++) {
-                long c = string_reader_getc(&rd);
-                bug_on(c < 0 || c > 127);
-                buffer_putc(&b, c);
-        }
-        bug_on(!b.s);
         errno = 0;
-        d = strtod(b.s, &endptr);
-        if (errno || *endptr != '\0') {
-                ret = RES_ERROR;
-        } else {
-                *reslt = d;
-                *pos += nscanned;
-                ret = RES_OK;
+        s = slide(s, NULL);
+        d = strtod(s, &endptr);
+        if (errno || endptr == s) {
+                efree(buf);
+                return RES_ERROR;
         }
-        buffer_free(&b);
-        return ret;
+        *reslt = d;
+        *pos = (size_t)(slide(endptr, NULL) - buf);
+        efree(buf);
+        return RES_OK;
 }
 
 /* skip '0x', '0o' or '0b' */

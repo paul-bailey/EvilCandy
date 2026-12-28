@@ -6,7 +6,7 @@
  * returns this (directly, not copied).  The second buffer is an array of
  * Unicode points, whose width is specified by EVC_UNICODE_WIDTH.  For speed,
  * the Unicode arrays are operated on the most.  The C string is used for
- * printing (since most every output takes UTF-8).
+ * printing (since most every output takes UTF-8) and error reporting.
  *
  * seqvar_size(str) measures number of Unicode points, not the number of
  * encoded C-string bytes.  For the latter, use string_nbytes().  If
@@ -197,6 +197,7 @@ string_encode_points_utf8(uint32_t *points, size_t len,
         return ret;
 }
 
+/* Do not call directly.  Called from string_nbytes() and string_cstring(). */
 const char *
 string_fill_utf8__(Object *str)
 {
@@ -255,10 +256,9 @@ stringvar_from_points(uint32_t *points, size_t len, unsigned int flags)
         bug_on(!!len && !points);
         bug_on(!len && (!!points && *(char *)points != '\0'));
 
-        /* We're early so we have to check if mpty exists */
+        /* We may be early, so we have to check if mpty exists */
         if (!len && STRCONST_ID(mpty))
                 return VAR_NEW_REF(STRCONST_ID(mpty));
-
 
         ret = var_new(&StringType);
         vs = V2STR(ret);

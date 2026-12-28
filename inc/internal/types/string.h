@@ -25,14 +25,21 @@ enum { EVC_UNICODE_WIDTH = 4 };
 /*
  * string helpers - Only call these if you already type-checked @v
  */
+extern const char *string_fill_utf8__(Object *v);
+
 /*
  * TODO: Replace string_cstring()'s and string_nbytes()'s direct
  * return with a lazy-fill.  Not all strings need the extra UTF-8
  * encoding.
  */
 /* may be different from seqvar_size if not entirely ASCII */
-static inline size_t string_nbytes(Object *v)
-        { return ((struct stringvar_t *)v)->s_utf8_len; }
+static inline size_t
+string_nbytes(Object *v)
+{
+        if (!((struct stringvar_t *)v)->s_utf8)
+                string_fill_utf8__(v);
+        return ((struct stringvar_t *)v)->s_utf8_len;
+}
 static inline bool string_isascii(Object *v)
         { return !!((struct stringvar_t *)v)->s_ascii; }
 static inline uint32_t *string_data(Object *v)
@@ -42,7 +49,8 @@ static inline const char *
 string_cstring(Object *v)
 {
         bug_on(!isvar_string(v));
-        return ((struct stringvar_t *)v)->s_utf8;
+        const char *ret = ((struct stringvar_t *)v)->s_utf8;
+        return ret ? ret : string_fill_utf8__(v);
 }
 
 /*

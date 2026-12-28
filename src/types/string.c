@@ -197,6 +197,20 @@ string_encode_points_utf8(uint32_t *points, size_t len,
         return ret;
 }
 
+const char *
+string_fill_utf8__(Object *str)
+{
+        size_t utf8_len;
+        const char *ret;
+
+        bug_on(!isvar_string(str));
+        ret = string_encode_points_utf8(string_data(str),
+                                        seqvar_size(str), &utf8_len);
+        V2STR(str)->s_utf8 = (char *)ret;
+        V2STR(str)->s_utf8_len = utf8_len;
+        return ret;
+}
+
 /*
  * "maxchr" might be a misnomer but I'm at a loss for terms.
  *
@@ -236,9 +250,7 @@ static Object *
 stringvar_from_points(uint32_t *points, size_t len, unsigned int flags)
 {
         Object *ret;
-        size_t utf8_len;
         struct stringvar_t *vs;
-        char *utf8;
 
         bug_on(!!len && !points);
         bug_on(!len && (!!points && *(char *)points != '\0'));
@@ -247,14 +259,13 @@ stringvar_from_points(uint32_t *points, size_t len, unsigned int flags)
         if (!len && STRCONST_ID(mpty))
                 return VAR_NEW_REF(STRCONST_ID(mpty));
 
-        utf8 = string_encode_points_utf8(points, len, &utf8_len);
 
         ret = var_new(&StringType);
         vs = V2STR(ret);
 
         vs->s_maxchr    = string_find_maxchr(points, len);
-        vs->s_utf8_len  = utf8_len;
-        vs->s_utf8      = utf8;
+        vs->s_utf8_len  = 0;
+        vs->s_utf8      = NULL;
         vs->s_hash      = 0;
         vs->s_ascii     = !vs->s_maxchr;
         seqvar_set_size(ret, len);
@@ -264,7 +275,6 @@ stringvar_from_points(uint32_t *points, size_t len, unsigned int flags)
                 vs->s_unicode = points;
         }
         bug_on(!vs->s_unicode);
-        bug_on(!vs->s_utf8);
         return ret;
 }
 
@@ -2429,9 +2439,6 @@ static void
 string_reset(Object *str)
 {
         struct stringvar_t *vs = V2STR(str);
-
-        /* artifact of earlier implementation */
-        bug_on((uintptr_t)vs->s_unicode == (uintptr_t)vs->s_utf8);
 
         if (vs->s_unicode != NULL)
                 efree(vs->s_unicode);

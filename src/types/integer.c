@@ -8,6 +8,7 @@
 #include <evilcandy/errmsg.h>
 #include <evilcandy/hash.h>
 #include <evilcandy/types/array.h>
+#include <evilcandy/types/bytes.h>
 #include <evilcandy/types/string.h>
 #include <evilcandy/types/number_types.h>
 #include <internal/uarg.h>
@@ -322,7 +323,13 @@ ll_from_strobj(Object *str, int base, size_t *pos, long long *reslt)
 {
         char *endptr, *buf, *s;
 
-        buf = s = string_get_numerical_asciibuf(str, ERRH_STRICT);
+        if (isvar_string(str)) {
+                buf = string_get_numerical_asciibuf(str, ERRH_STRICT);
+        } else {
+                bug_on(!isvar_bytes(str));
+                buf = bytes_get_numerical_asciibuf(str, ERRH_STRICT);
+        }
+        s = buf;
         if (!s)
                 return RES_ERROR;
         s = slide(s, NULL);
@@ -378,7 +385,7 @@ int_create(Frame *fr)
                 return VAR_NEW_REF(v);
         } else if (isvar_float(v)) {
                 return intvar_new((long long)floatvar_tod(v));
-        } else if (isvar_string(v)) {
+        } else if (isvar_string(v) || isvar_bytes(v)) {
                 int base;
                 size_t pos;
                 long long ival;

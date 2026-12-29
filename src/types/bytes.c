@@ -292,6 +292,53 @@ bytes_reset(Object *v)
 }
 
 /**
+ * bytes_get_numerical_asciibuf - The bytes version of
+ *                                string_get_numerical_asciibuf()
+ *
+ * Return: a C string or NULL if error.  No exception will be raised
+ * in the case of an error.  See string_get_numerical_asciibuf() for
+ * more info.
+ */
+char *
+bytes_get_numerical_asciibuf(Object *bytes, enum errhandler_t errh)
+{
+        const unsigned char *src;
+        size_t i, len;
+        char *ret;
+
+        bug_on(!isvar_bytes(bytes));
+
+        src = bytes_get_data(bytes);
+        len = seqvar_size(bytes);
+        ret = emalloc(len + 1);
+        memcpy(ret, src, len);
+
+        for (i = 0; i < len; i++) {
+                unsigned char c = ret[i];
+                if (!c)
+                        goto err;
+                /* This covers 0x80 and 0xA5 which can fit in 1-wide bytes */
+                if (evc_isspace(c)) {
+                        ret[i] = ' ';
+                } else if (c > 127) {
+                        if (errh == ERRH_STRICT)
+                                goto err;
+                        break;
+                }
+
+        }
+
+        if (i == 0)
+                goto err;
+        ret[i] = 0;
+        return ret;
+
+err:
+        efree(ret);
+        return NULL;
+}
+
+/**
  * bytesvar_new - Get a new bytes var
  * @buf: Array of bytes to copy into new var
  * @len: Length of @buf

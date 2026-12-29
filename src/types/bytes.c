@@ -292,17 +292,6 @@ bytes_reset(Object *v)
 }
 
 /**
- * bytes_getbuf - Get raw data array from bytes object.
- * seqvar_size(v) will return its length in bytes
- */
-const unsigned char *
-bytes_getbuf(Object *v)
-{
-        bug_on(!isvar_bytes(v));
-        return V2B(v)->b_buf;
-}
-
-/**
  * bytesvar_new - Get a new bytes var
  * @buf: Array of bytes to copy into new var
  * @len: Length of @buf

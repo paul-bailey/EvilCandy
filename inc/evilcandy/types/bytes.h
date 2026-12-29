@@ -8,7 +8,6 @@
 /* types/bytes.c */
 extern Object *bytesvar_new(const unsigned char *buf, size_t len);
 extern Object *bytesvar_from_source(char *src);
-extern const unsigned char *bytes_getbuf(Object *v);
 extern Object *bytesvar_nocopy(const unsigned char *buf, size_t len);
 extern Object *bytes_getslice(Object *bytes, ssize_t start,
                               ssize_t stop, ssize_t step);

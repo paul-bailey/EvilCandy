@@ -476,6 +476,92 @@ e_malformed:
         return false;
 }
 
+static ssize_t
+maybe_skip_number(const char *s, int *may_be_int, bool interpret_enums)
+{
+        long c;
+        const char *ssave = s;
+        size_t n_ival, n_remval;
+        bool maybeint = true;
+
+        c = *s++;
+        if (c != '+' && c != '-')
+                --s;
+
+        if (!c)
+                return -1;
+
+        if (c > 0 && interpret_enums) {
+                if (!strcmp("inf", s) || !strcmp("INF", s)) {
+                        s += 3;
+                        maybeint = false;
+                        goto done;
+                }
+                if (!strcmp("nan", s) || !strcmp("INF", s)) {
+                        s += 3;
+                        maybeint = false;
+                        goto done;
+                }
+        }
+
+        n_ival = 0;
+        do {
+                c = *s++;
+                n_ival++;
+        } while (c >= '0' && c <= '9');
+        n_ival--;
+        if (n_ival == 0 && c < 0)
+                return -1;
+
+        n_remval = 0;
+        /*
+         * TODO: We enforce LC_NUMERIC is "C", so make sure that is set
+         * at init time.
+         */
+        if (c == '.') {
+                maybeint = false;
+                do {
+                        c = *s++;
+                        n_remval++;
+                } while (c >= '0' && c <= '9');
+                n_remval--;
+        }
+        if (n_ival == 0 && n_remval == 0)
+                return -1;
+
+        if (c == 'e' || c == 'E') {
+                size_t n_expval;
+                const char *exp_start = s;
+                maybeint = false;
+                c = *s++;
+                if (c != '+' && c != '-')
+                        --s;
+
+                n_expval = 0;
+                do {
+                        c = *s++;
+                        n_expval++;
+                } while (c >= '0' && c <= '9');
+                n_expval--;
+
+                /*
+                 * For "1.0e+A" the token is "1.0", leaving off at "e+A".
+                 * For "1.0e+1" the token is the whole thing.
+                 */
+                if (n_expval == 0)
+                        s = exp_start;
+                else
+                        maybeint = false;
+        }
+
+done:
+        if (may_be_int)
+                *may_be_int = maybeint;
+        if (c >= 0)
+                s--;
+        return s - ssave;
+}
+
 /*
  * Get and interpret number literal.
  *
@@ -487,6 +573,7 @@ get_tok_number(struct token_state_t *state)
 {
         char *pc, *start;
         int ret, may_be_int;
+        ssize_t skiplen;
 
         /*
          * Do not include sign with number, instead let assembler
@@ -507,9 +594,10 @@ get_tok_number(struct token_state_t *state)
 
         start = state->s;
 
-        pc = strtod_scanonly(start, &may_be_int);
-        if (!pc)
+        skiplen = maybe_skip_number(start, &may_be_int, false);
+        if (skiplen < 0)
                 return 0;
+        pc = start + skiplen;
 
         if (*pc == 'j' || *pc == 'J') {
                 ret = OC_COMPLEX;

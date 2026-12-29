@@ -92,7 +92,10 @@ src_libevilcandy_la_SOURCES = \
         src/types/registry.c \
         src/types/xptr.c
 
-programs_unit_tests_SOURCES = programs/unit_tests.c
+programs_unit_tests_SOURCES = \
+ programs/unit_tests.c \
+ tests/c/unit_tests/snippets.c \
+ tests/c/unit_tests/locations.c
 programs_fuzzer_SOURCES = programs/fuzzer.c
 programs_rtfuzzer_SOURCES = programs/rtfuzzer.c
 programs_mem_is_ascii_benchmark_SOURCES = \
@@ -183,6 +186,7 @@ noinst_HEADERS = \
         inc/tests/prog_gen.h \
         inc/tests/strbuf.h \
         inc/tests/tap.h \
+        inc/tests/unit_tests.h \
         tools/gen.h
 
 BUILT_SOURCES= \

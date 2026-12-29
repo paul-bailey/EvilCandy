@@ -335,7 +335,15 @@ err_vsetstr(Object *exc, const char *msg, va_list ap)
         static bool err_vsetstr_lock = false;
         Object *new_exc, *msgstr;
 
-        /* XXX: Am I certain that only bad internal code causes this? */
+        /*
+         * FIXME: See issue #85.
+         *
+         * Reentrance is a ticking time bomb.  We're treating it like a bug,
+         * but as this program gets more complicated it's really hard to
+         * ensure that there is no reentrance to this function.  So we need a
+         * way to gracefully fail err_vsetstr().
+         */
+
         bug_on(err_vsetstr_lock);
         err_vsetstr_lock = true;;
 

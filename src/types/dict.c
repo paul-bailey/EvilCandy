@@ -297,20 +297,22 @@ static void
 refresh_grow_markers(struct dictvar_t *dict)
 {
         /*
-         * XXX REVISIT: "/3" is arbitrary division
+         * Grow when live plus dead entries exceed roughly two thirds of
+         * capacity.  The shrink limit is about two ninths of capacity; keeping
+         * it below half the growth limit prevents repeated grow/shrink cycles
+         * near a single threshold.
          *
-         * alpha=75%, "(x*3)>>2" is quicker, but its near the poor-
-         * performance range for open-address tables. alpha=50%, "x>>1",
-         * is a lot of wasted real-estate, probably resulting in lots of
-         * cache misses, killing the advantage that open-address has over
-         * chaining.  I'm assuming that amortization is reason enough not
-         * to care about any of this.
+         * XXX REVISIT:
+         * Review the minimum-capacity policy and make the shrink guard depend
+         * on capacity rather than d_used <= INIT_SIZE.  Currently, clearing a
+         * large table stops after one halving because the refreshed shrink
+         * marker becomes zero.  Add focused tests for clearing large tables and
+         * deleting down to small live counts.
          *
-         * TODO 4/2025: not necessary: if size * 3 > growsize * 2, grow it.
-         * If size * 2 < shrinksize * 3, shrink it.  Then each time we
-         * resize we multiply/divide all values by 2.  The division is
-         * no longer arbitrary.
-         * Do that instead of this below.
+         * Before changing the load factor, benchmark lookup hits and misses,
+         * insertion, deletion churn, and memory use.  Lower load trades a
+         * larger table for fewer probes; amortized resize cost does not settle
+         * that tradeoff.
          */
         dict->d_grow_size = (dict->d_size << 1) / 3;
         dict->d_shrink_size = dict->d_used <= INIT_SIZE

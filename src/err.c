@@ -70,6 +70,7 @@ err_clear_subsys(struct gbl_err_subsys_t *err)
 static void
 replace_exception(Object *newexc)
 {
+        /* FIXME: See issue #84 */
         struct gbl_err_subsys_t *err = gbl_get_err_subsys();
         err_clear_subsys(err);
         err->exception_last = VAR_NEW_REF(newexc);

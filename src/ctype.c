@@ -120,3 +120,17 @@ evc_tolower(unsigned long c)
 {
         return c < 128 ? tolower(c) : c;
 }
+
+/*
+ * Convert a Unicode decimal number to ASCII '0' to '9'.
+ * If c is not decimal, return c unchanged.
+ */
+unsigned long
+evc_digit_toascii(unsigned long c)
+{
+        if (c < 128)
+                return c;
+
+        int dig = unicode_to_decimal(c);
+        return dig < 0 ? c : dig + '0';
+}

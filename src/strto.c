@@ -210,23 +210,18 @@ string_leading_ascii(Object *str)
                         goto err;
 
                 /*
-                 * Allow sliding over non-ASCII whitespace.  ctype.c currently
-                 * only bothers with ASCII, but that may change in the future.
-                 * Since we only care about number conversion, convert any
-                 * whitespace into ASCII ' '.
-                 *
-                 * TODO: Allow conversion of non-ASCII Unicode numbers to
-                 * whitespace.  ctype.c might support that in the future too.
-                 *
                  * TODO: Skip over underscore visual separators if they are in
                  * a valid location (both before and after a digit).
                  */
-                if (evc_isspace(c))
+                if (evc_isspace(c)) {
                         buffer_putc(&b, ' ');
-                else if (c > 127)
-                        break;
-                else
-                        buffer_putc(&b, c);
+                } else {
+                        c = evc_digit_toascii(c);
+                        if (c > 127)
+                                break;
+                        else
+                                buffer_putc(&b, c);
+                }
         }
 
         if (i == 0)
@@ -247,15 +242,17 @@ err:
  *
  * Return: RES_ERROR or RES_OK.  No exception will be set.
  *
- * This interprets only the leading ASCII or whitespace characters.
- * If any non-ASCII Unicode characters exist, the @pos output will point
- * to no later than the first non-ASCII and non-whitespace character.
- * Any embedded nulchars in these leading characters is considered an
- * error.
  *
  * As an output, @pos will point to the first non-whitespace character
  * after the interpreted floating-point number, or to the end of the
  * string if no additional characters exist.
+ *
+ * If any non-ASCII Unicode characters exist which are neither whitespace
+ * nor decimal characters which can be converted into ASCII '0'-'9', then
+ * evaluation will stop at that point, if it hasn't already, and @pos will
+ * point there.
+ *
+ * Any embedded nulchars among the evaluated characters is considered an error.
  */
 enum result_t
 string_tod(Object *str, size_t *pos, double *reslt)

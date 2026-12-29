@@ -3457,11 +3457,15 @@ string_get_numerical_asciibuf(Object *str, enum errhandler_t errh)
 {
         size_t i, len;
         struct buffer_t b;
+        uint32_t *points;
+
+        bug_on(!isvar_string(str));
 
         len = seqvar_size(str);
         buffer_init(&b);
+        points = string_data(str);
         for (i = 0; i < len; i++) {
-                long c = string_ord(str, i);
+                uint32_t c = points[i];
 
                 /* Do not allow embedded nulchars */
                 if (!c)

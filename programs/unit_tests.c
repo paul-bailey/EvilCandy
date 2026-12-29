@@ -13,6 +13,7 @@ main(int argc, char **argv)
         initialize_program();
         test_locations(&tap);
         test_unpack(&tap);
+        test_dict(&tap);
         end_program();
 
         tap_end_tests(&tap);

@@ -25,6 +25,9 @@
 /* snippets.c */
 extern enum result_t test_snippets(void);
 
+/* dict.c */
+extern void test_dict(struct tap_t *tap);
+
 /* locations.c */
 extern void test_locations(struct tap_t *tap);
 extern void test_unpack(struct tap_t *tap);

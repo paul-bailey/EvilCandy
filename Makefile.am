@@ -95,7 +95,8 @@ src_libevilcandy_la_SOURCES = \
 programs_unit_tests_SOURCES = \
  programs/unit_tests.c \
  tests/c/unit_tests/snippets.c \
- tests/c/unit_tests/locations.c
+ tests/c/unit_tests/locations.c \
+ tests/c/unit_tests/dict.c
 programs_fuzzer_SOURCES = programs/fuzzer.c
 programs_rtfuzzer_SOURCES = programs/rtfuzzer.c
 programs_mem_is_ascii_benchmark_SOURCES = \

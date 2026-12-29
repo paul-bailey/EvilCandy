@@ -94,7 +94,7 @@ evc_strtol(const char *s, char **endptr, int base, long long *v)
                                 s += 2;
                                 base = 8;
                         } else {
-                                base = 8;
+                                base = 10;
                         }
                 }
         } else if (s[0] == '0') {
@@ -113,8 +113,54 @@ evc_strtol(const char *s, char **endptr, int base, long long *v)
                         c = 0;
                 }
 
+                /* If we have a header, skip it */
                 if (c && (s[1] == c || s[1] == ('a' - 'A') + c))
                         s += 2;
+        }
+
+        if (base <= 10) {
+                if (!isdigit((int)*s))
+                        return RES_ERROR;
+        } else {
+                int c = toupper((int)*s);
+                int maxdigit = 'A' + base - 11;
+                if (!isdigit(c) && !(c >= 'A' && c <= maxdigit))
+                        return RES_ERROR;
+        }
+
+        if (s[0] == '0') {
+                /*
+                 * Check for duplicate headers.
+                 * A number like '0x0x1' should parse '0x0' and leave the
+                 * endpointer pointing at 'x1', leaving it to the caller to
+                 * decide whether that is an error or not.
+                 *
+                 * This is a temporary hack which I will delete when I later
+                 * implement my own strtoull().
+                 */
+                bool zero_only = false;
+                do {
+                        if (base <= ('X' - 'A' + 10) && (s[1] == 'x' || s[1] == 'X')) {
+                                zero_only = true;
+                                break;
+                        }
+                        if (base <= ('O' - 'A' + 10) && (s[1] == 'o' || s[1] == 'O')) {
+                                zero_only = true;
+                                break;
+                        }
+                        if (base <= ('B' - 'A' + 10) && (s[1] == 'b' || s[1] == 'B')) {
+                                zero_only = true;
+                                break;
+                        }
+                } while (0);
+
+                if (zero_only) {
+                        *v = 0;
+                        if (endptr)
+                                *endptr = &s[1];
+                        return RES_OK;
+                }
+                /* else, fall through and call strtoull() */
         }
 
         errno = 0;
@@ -129,6 +175,15 @@ evc_strtol(const char *s, char **endptr, int base, long long *v)
                 *endptr = ep2;
         return RES_OK;
 }
+
+
+/*
+ * CLEANUP FIXME: This should be the end of the file.
+ * string_leading_ascii() should be in string.c, and there should be a bytes
+ * counterpart bytes_leading_ascii() in bytes.c.  string_tod and string_toll
+ * are only called from EvilCandy's integer() and float() constructors in
+ * integer.c and float.c, so move those to those files.
+ */
 
 /*
  * TODO: Support bytes as well.  Needs work; to generalize it I would need
@@ -206,7 +261,6 @@ string_tod(Object *str, size_t *pos, double *reslt)
         buf = s = string_leading_ascii(str);
         if (!s)
                 return RES_ERROR;
-        errno = 0;
         s = slide(s, NULL);
         if (evc_strtod(s, &endptr, &d) == RES_ERROR)
                 goto err_free_buf;
@@ -220,93 +274,24 @@ err_free_buf:
         return RES_ERROR;
 }
 
-/* skip '0x', '0o' or '0b' */
-static int
-string_toll_header(struct string_reader_t *rd, int base, size_t startpos)
-{
-        long c, c2;
-        switch (base) {
-        case 2:
-                c2 = 'B';
-                break;
-        case 8:
-                c2 = 'O';
-                break;
-        case 16:
-                c2 = 'X';
-                break;
-        default:
-                return false;
-        }
-        c = string_reader_getc(rd);
-        if (c != '0')
-                goto nope;
-        c = string_reader_getc(rd);
-        if (c != c2 && c != (c2 + ('a' - 'A')))
-                goto nope;
-        return true;
-
-nope:
-        string_reader_setpos(rd, startpos);
-        return false;
-}
-
-static int
-isinbase(long c, int base)
-{
-        if (c < 0 || c > 127 || !isalnum(c))
-                return false;
-        if (base <= 10)
-                return c >= '0' && c - '0' < base;
-        return isdigit(c) || (toupper(c) - ('A' - 10) < base);
-}
-
 enum result_t
 string_toll(Object *str, int base, size_t *pos, long long *reslt)
 {
-        struct buffer_t b;
-        struct string_reader_t rd;
-        size_t hdrpos, startpos, len;
-        long c;
-        char *endptr;
-        enum result_t res;
+        char *endptr, *buf, *s;
 
-        startpos = *pos;
-        string_reader_init(&rd, str, startpos);
-
-        c = string_reader_getc(&rd);
-        if (c != '-' && c != '+')
-                string_reader_ungetc(&rd, c);
-        hdrpos = string_reader_getpos(&rd);
-        if (!string_toll_header(&rd, base, hdrpos) && base == 0)
-                base = 10;
-        do {
-                c = string_reader_getc(&rd);
-        } while (isinbase(c, base));
-        string_reader_ungetc(&rd, c);
-        *pos = string_reader_getpos(&rd);
-        len = *pos - hdrpos;
-        if (!len)
+        buf = s = string_leading_ascii(str);
+        if (!s)
                 return RES_ERROR;
-
-        len += hdrpos - startpos;
-        string_reader_init(&rd, str, startpos);
-        buffer_init(&b);
-        while (len--) {
-                long c = string_reader_getc(&rd);
-                bug_on(c < 0 || c > 127);
-                buffer_putc(&b, c);
-        }
-        res = evc_strtol(b.s, &endptr, base, reslt);
-        if (res == RES_ERROR) {
-                buffer_free(&b);
-                return RES_ERROR;
-        }
-        if (*endptr != '\0') { /* XXX: Error, or bug? */
-                buffer_free(&b);
-                return RES_ERROR;
-        }
-        buffer_free(&b);
+        errno = 0;
+        s = slide(s, NULL);
+        if (evc_strtol(s, &endptr, base, reslt) == RES_ERROR)
+                goto err_free_buf;
+        *pos = (size_t)(slide(endptr, NULL) - buf);
+        efree(buf);
         return RES_OK;
+
+err_free_buf:
+        efree(buf);
+        return RES_ERROR;
 }
 

@@ -378,10 +378,8 @@ int_create(Frame *fr)
                 } else {
                         base = 0;
                 }
-                pos = string_slide(v, NULL, 0);
-                if (string_toll(v, base, &pos, &ival) == RES_ERROR)
-                        goto bad;
-                if (string_slide(v, NULL, pos) != seqvar_size(v))
+                if (string_toll(v, base, &pos, &ival) == RES_ERROR
+                    || pos != seqvar_size(v))
                         goto bad;
                 return intvar_new(ival);
 

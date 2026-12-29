@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <errno.h>
 #include <ctype.h>
+#include <math.h> /* yuck */
 
 /**
  * evc_strtod - EvilCandy wrapper to stdlib's strtod
@@ -27,11 +28,19 @@ enum result_t
 evc_strtod(const char *s, char **endptr, double *d)
 {
         char *ep2;
+
         errno = 0;
         *d = strtod(s, &ep2);
-        if (errno || ep2 == s) {
-                errno = 0;
+        if (ep2 == s)
                 return RES_ERROR;
+
+        if (errno == ERANGE) {
+                /* error if overflow, ok if underflow */
+                int fpclass;
+                fpclass = fpclassify(*d);
+                if (fpclass != FP_SUBNORMAL && fpclass != FP_ZERO)
+                        return RES_ERROR;
+                errno = 0;
         }
 
         if (endptr)
@@ -121,6 +130,9 @@ evc_strtol(const char *s, char **endptr, int base, long long *v)
         return RES_OK;
 }
 
+/*
+ * TODO: Where appropriate, skip '_' underscores.
+ */
 static ssize_t
 string_span_float(const char *s, int *may_be_int, bool interpret_enums)
 {
@@ -235,17 +247,12 @@ strtod_scanonly(const char *s, int *may_be_int)
 }
 
 /*
- * TODO: Move this to string.c so we can bypass string_ord() and use
- * string data directly.
+ * TODO: Support bytes as well.  Needs work; to generalize it I would need
+ * var_getitem(), but currently the string-only string_ord() is much faster.
  */
 static char *
 string_leading_ascii(Object *str)
 {
-        /*
-         * TODO: Support underscore visual separators by keeping a state
-         * of which are valid or not, then skipping over them so clib strtod
-         * will process them correctly.  Decide what to do about commas.
-         */
         size_t i, len;
         struct buffer_t b;
 
@@ -253,8 +260,11 @@ string_leading_ascii(Object *str)
         buffer_init(&b);
         for (i = 0; i < len; i++) {
                 long c = string_ord(str, i);
+
+                /* Do not allow embedded nulchars */
                 if (!c)
                         goto err;
+
                 /*
                  * Allow sliding over non-ASCII whitespace.  ctype.c currently
                  * only bothers with ASCII, but that may change in the future.
@@ -263,6 +273,9 @@ string_leading_ascii(Object *str)
                  *
                  * TODO: Allow conversion of non-ASCII Unicode numbers to
                  * whitespace.  ctype.c might support that in the future too.
+                 *
+                 * TODO: Skip over underscore visual separators if they are in
+                 * a valid location (both before and after a digit).
                  */
                 if (evc_isspace(c))
                         buffer_putc(&b, ' ');
@@ -311,15 +324,16 @@ string_tod(Object *str, size_t *pos, double *reslt)
                 return RES_ERROR;
         errno = 0;
         s = slide(s, NULL);
-        d = strtod(s, &endptr);
-        if (errno || endptr == s) {
-                efree(buf);
-                return RES_ERROR;
-        }
+        if (evc_strtod(s, &endptr, &d) == RES_ERROR)
+                goto err_free_buf;
         *reslt = d;
         *pos = (size_t)(slide(endptr, NULL) - buf);
         efree(buf);
         return RES_OK;
+
+err_free_buf:
+        efree(buf);
+        return RES_ERROR;
 }
 
 /* skip '0x', '0o' or '0b' */

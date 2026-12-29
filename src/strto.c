@@ -56,16 +56,24 @@ evc_strtod(const char *s, char **endptr, double *d)
  *
  * If the expression is positive but it sets the 64th bit, it will not
  * be regarded as an error; instead it will become a negative number,
- * the two's-complement value of its final bitfield.
+ * the two's-complement value of its final bitfield.  This will slide over
+ * leading whitespace but not trailing whitespace.
  *
  * Return: RES_ERROR or RES_OK.  No exception will be set.
+ *
+ * Errors: If return value is RES_ERROR, errno will be set to ERANGE if
+ * there is an overflow error and EINVAL if its leading characters cannot
+ * be interpreted as a number.
  */
 enum result_t
 evc_strtol(const char *s, char **endptr, int base, long long *v)
 {
-        char *ep2;
+        static const unsigned long long MAXULL = ~0ull;
         long long sign;
         unsigned long long res;
+        const char *header_start, *digit_start;
+        unsigned long long maxmult;
+        int maxchr;
 
         s = slide(s, NULL);
         if (*s == '-') {
@@ -77,11 +85,7 @@ evc_strtol(const char *s, char **endptr, int base, long long *v)
                 sign = 1LL;
         }
 
-        /*
-         * GNU/Linux has no problem parsing '0b', but that's apparently
-         * not standard.  So, while we're at it, also allow the very-not-
-         * standard '0o' header.
-         */
+        header_start = s;
         if (base == 0) {
                 if (s[0] == '0') {
                         if (s[1] == 'x' || s[1] == 'X') {
@@ -96,6 +100,8 @@ evc_strtol(const char *s, char **endptr, int base, long long *v)
                         } else {
                                 base = 10;
                         }
+                } else {
+                        base = 10;
                 }
         } else if (s[0] == '0') {
                 int c;
@@ -118,62 +124,61 @@ evc_strtol(const char *s, char **endptr, int base, long long *v)
                         s += 2;
         }
 
+        /*
+         * XXX REVISIT: Arbitrary divide, yuck!
+         * Replace with a per-base look-up table instead.
+         */
+        maxmult = MAXULL / base;
+
+        digit_start = s;
         if (base <= 10) {
-                if (!isdigit((int)*s))
-                        return RES_ERROR;
+                maxchr = ('0' - 1) + base;
         } else {
+                maxchr = ('A' - 11) + base;
+        }
+        res = 0LL;
+        for (;;) {
                 int c = toupper((int)*s);
-                int maxdigit = 'A' + base - 11;
-                if (!isdigit(c) && !(c >= 'A' && c <= maxdigit))
-                        return RES_ERROR;
+                if (!c || c > maxchr)
+                        break;
+                if (isdigit(c))
+                        c -= '0';
+                else if (isalpha(c))
+                        c -= ('A' - 10);
+                else
+                        break;
+                if (maxmult < res)
+                        goto range_error;
+                res *= base;
+                if (MAXULL - c < res)
+                        goto range_error;
+                res += c;
+                s++;
         }
 
-        if (s[0] == '0') {
-                /*
-                 * Check for duplicate headers.
-                 * A number like '0x0x1' should parse '0x0' and leave the
-                 * endpointer pointing at 'x1', leaving it to the caller to
-                 * decide whether that is an error or not.
-                 *
-                 * This is a temporary hack which I will delete when I later
-                 * implement my own strtoull().
-                 */
-                bool zero_only = false;
-                do {
-                        if (base <= ('X' - 'A' + 10) && (s[1] == 'x' || s[1] == 'X')) {
-                                zero_only = true;
-                                break;
-                        }
-                        if (base <= ('O' - 'A' + 10) && (s[1] == 'o' || s[1] == 'O')) {
-                                zero_only = true;
-                                break;
-                        }
-                        if (base <= ('B' - 'A' + 10) && (s[1] == 'b' || s[1] == 'B')) {
-                                zero_only = true;
-                                break;
-                        }
-                } while (0);
-
-                if (zero_only) {
-                        *v = 0;
-                        if (endptr)
-                                *endptr = &s[1];
-                        return RES_OK;
-                }
-                /* else, fall through and call strtoull() */
-        }
-
-        errno = 0;
-        res = strtoull(s, &ep2, base);
-        if (errno || ep2 == s) {
-                errno = 0;
-                return RES_ERROR;
+        if (s == digit_start) {
+                /* back up and stop at "header" "0...", if we have it */
+                if (digit_start == header_start)
+                        goto malformed_error;
+                bug_on(header_start[0] != '0');
+                if (endptr)
+                        *endptr = (char *)(header_start + 1);
+                *v = 0LL;
+                return RES_OK;
         }
 
         *v = (long long)(sign < 0 ? 0ULL - res : res);
         if (endptr)
-                *endptr = ep2;
+                *endptr = (char *)s;
         return RES_OK;
+
+range_error:
+        errno = ERANGE;
+        return RES_ERROR;
+
+malformed_error:
+        errno = EINVAL;
+        return RES_ERROR;
 }
 
 

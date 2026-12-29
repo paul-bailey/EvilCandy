@@ -277,7 +277,21 @@ errmsg_format_arg(struct string_writer_t *wr, const char *msg, va_list ap)
                 const char *cstr;
 
                 obj = va_arg(ap, Object *);
-                bug_on(!isvar_string(obj));
+                if (!isvar_string(obj) && !isvar_bytes(obj) &&
+                    !isvar_number(obj)) {
+                        /*
+                         * var_str() could trigger an exception too, and
+                         * reentrance from here would be really really bad.
+                         * Rather than guess which types' .str method can
+                         * raise a reentrant exception and which cannot--which
+                         * is bound to become unmanageable over time, replace
+                         * var_str() with type name for all but the above
+                         * three kinds.
+                         */
+                        string_writer_appends(wr, typestr(obj));
+                        break;
+                }
+
                 str = var_str(obj);
                 cstr = string_cstring(str);
                 while (*cstr) {
@@ -351,8 +365,8 @@ err_vsetstr(Object *exc, const char *msg, va_list ap)
  *       Do not get fancy, this has very limited printf-like support.
  *       Floating-point format % + gGfF is unsupported.
  *       A special format, %N, takes an Object *arg, which is converted
- *       into a printable string.  You should only use it for strings
- *       and numbers.
+ *       into a printable string.  You should only use it for strings,
+ *       bytes, and numbers.
  */
 void
 err_setstr(Object *exc, const char *msg, ...)

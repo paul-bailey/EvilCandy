@@ -70,6 +70,7 @@ enum result_t {
  * enum errhandler_t - What to do if there's an error?
  * @ERRH_RETURN:    Return an error value but do not throw an exception
  * @ERRH_EXCEPTION: Return an error value AND throw an exception
+ * @ERRH_STRICT:    Function-specific use
  *
  * This is an argument to some functions.  Use it sparingly.  It so
  * happens that in some small instances, it's just easier to let the
@@ -80,6 +81,7 @@ enum result_t {
 enum errhandler_t {
         ERRH_RETURN = 1,
         ERRH_EXCEPTION,
+        ERRH_STRICT,
 };
 
 /*

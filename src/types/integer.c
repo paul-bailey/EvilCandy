@@ -1,4 +1,6 @@
 #include <evilcandy/debug.h>
+#include <evilcandy/enums.h>
+#include <evilcandy/ewrappers.h>
 #include <evilcandy/strto.h>
 #include <evilcandy/vm.h>
 #include <evilcandy/global.h>
@@ -315,6 +317,26 @@ int_conjugate(Frame *fr)
         return VAR_NEW_REF(self);
 }
 
+static enum result_t
+ll_from_strobj(Object *str, int base, size_t *pos, long long *reslt)
+{
+        char *endptr, *buf, *s;
+
+        buf = s = string_get_numerical_asciibuf(str, ERRH_STRICT);
+        if (!s)
+                return RES_ERROR;
+        s = slide(s, NULL);
+        if (evc_strtol(s, &endptr, base, reslt) == RES_ERROR)
+                goto err_free_buf;
+        *pos = (size_t)(slide(endptr, NULL) - buf);
+        efree(buf);
+        return RES_OK;
+
+err_free_buf:
+        efree(buf);
+        return RES_ERROR;
+}
+
 static Object *
 int_create(Frame *fr)
 {
@@ -378,7 +400,7 @@ int_create(Frame *fr)
                 } else {
                         base = 0;
                 }
-                if (string_toll(v, base, &pos, &ival) == RES_ERROR
+                if (ll_from_strobj(v, base, &pos, &ival) == RES_ERROR
                     || pos != seqvar_size(v))
                         goto bad;
                 return intvar_new(ival);

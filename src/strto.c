@@ -4,9 +4,9 @@
 #include <evilcandy/evc_ctype.h>
 #include <evilcandy/ewrappers.h>
 #include <evilcandy/strto.h>
-#include <evilcandy/string_reader.h>
 #include <evilcandy/enums.h>
 #include <evilcandy/debug.h>
+#include <evilcandy/types/string.h>
 #include <lib/buffer.h>
 #include <lib/helpers.h>
 
@@ -178,122 +178,6 @@ range_error:
 
 malformed_error:
         errno = EINVAL;
-        return RES_ERROR;
-}
-
-
-/*
- * CLEANUP FIXME: This should be the end of the file.
- * string_leading_ascii() should be in string.c, and there should be a bytes
- * counterpart bytes_leading_ascii() in bytes.c.  string_tod and string_toll
- * are only called from EvilCandy's integer() and float() constructors in
- * integer.c and float.c, so move those to those files.
- */
-
-/*
- * TODO: Support bytes as well.  Needs work; to generalize it I would need
- * var_getitem(), but currently the string-only string_ord() is much faster.
- */
-static char *
-string_leading_ascii(Object *str)
-{
-        size_t i, len;
-        struct buffer_t b;
-
-        len = seqvar_size(str);
-        buffer_init(&b);
-        for (i = 0; i < len; i++) {
-                long c = string_ord(str, i);
-
-                /* Do not allow embedded nulchars */
-                if (!c)
-                        goto err;
-
-                /*
-                 * TODO: Skip over underscore visual separators if they are in
-                 * a valid location (both before and after a digit).
-                 */
-                if (evc_isspace(c)) {
-                        buffer_putc(&b, ' ');
-                } else {
-                        c = evc_digit_toascii(c);
-                        if (c > 127)
-                                break;
-                        else
-                                buffer_putc(&b, c);
-                }
-        }
-
-        if (i == 0)
-                goto err;
-        return buffer_trim(&b);
-
-err:
-        buffer_free(&b);
-        return NULL;
-}
-
-/**
- * string_tod - Like evc_strtod, but for string objects
- * @str: String object expressing floating point value
- * @pos: Output.  This may not be NULL.  It will store the final
- *        position as well.
- * @result: Result
- *
- * Return: RES_ERROR or RES_OK.  No exception will be set.
- *
- *
- * As an output, @pos will point to the first non-whitespace character
- * after the interpreted floating-point number, or to the end of the
- * string if no additional characters exist.
- *
- * If any non-ASCII Unicode characters exist which are neither whitespace
- * nor decimal characters which can be converted into ASCII '0'-'9', then
- * evaluation will stop at that point, if it hasn't already, and @pos will
- * point there.
- *
- * Any embedded nulchars among the evaluated characters is considered an error.
- */
-enum result_t
-string_tod(Object *str, size_t *pos, double *reslt)
-{
-        double d;
-        char *endptr, *buf, *s;
-
-        buf = s = string_leading_ascii(str);
-        if (!s)
-                return RES_ERROR;
-        s = slide(s, NULL);
-        if (evc_strtod(s, &endptr, &d) == RES_ERROR)
-                goto err_free_buf;
-        *reslt = d;
-        *pos = (size_t)(slide(endptr, NULL) - buf);
-        efree(buf);
-        return RES_OK;
-
-err_free_buf:
-        efree(buf);
-        return RES_ERROR;
-}
-
-enum result_t
-string_toll(Object *str, int base, size_t *pos, long long *reslt)
-{
-        char *endptr, *buf, *s;
-
-        buf = s = string_leading_ascii(str);
-        if (!s)
-                return RES_ERROR;
-        errno = 0;
-        s = slide(s, NULL);
-        if (evc_strtol(s, &endptr, base, reslt) == RES_ERROR)
-                goto err_free_buf;
-        *pos = (size_t)(slide(endptr, NULL) - buf);
-        efree(buf);
-        return RES_OK;
-
-err_free_buf:
-        efree(buf);
         return RES_ERROR;
 }
 

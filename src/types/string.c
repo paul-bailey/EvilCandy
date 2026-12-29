@@ -3430,6 +3430,70 @@ bad_format:
         return ErrorVar;
 }
 
+/**
+ * string_get_numerical_asciibuf - Fill an ASCII buffer from a string, with
+ *                                 some bells and whistles described below
+ * @str: String to get char buffer from
+ * @errh: Either ERRH_STRICT or 0, see below.
+ *
+ * Return: a nulchar-terminated C-string, or NULL if there was an error.
+ *
+ * No exceptions will be raised in the case of an error.
+ *
+ * This fills a C string with characters from @str.  If the character is
+ * whitespace then it will be converted into space ' '.  If the character is
+ * non-ASCII decimal zero to nine then it will be converted into the appropriate
+ * ASCII character '0' to '9'.
+ *
+ * If a character is non-ASCII and cannot be converted as described above, then
+ * @errh decides what to do: If @errh is ERRH_STRICT, then NULL will be
+ * returned, otherwise the returned C-string will exclude all remaining
+ * characters in @str.
+ *
+ * If a character is an embedded nulchar '\0', then NULL will be returned.
+ */
+char *
+string_get_numerical_asciibuf(Object *str, enum errhandler_t errh)
+{
+        size_t i, len;
+        struct buffer_t b;
+
+        len = seqvar_size(str);
+        buffer_init(&b);
+        for (i = 0; i < len; i++) {
+                long c = string_ord(str, i);
+
+                /* Do not allow embedded nulchars */
+                if (!c)
+                        goto err;
+
+                /*
+                 * TODO: Skip over underscore visual separators if they are in
+                 * a valid location (both before and after a digit).
+                 */
+                if (evc_isspace(c)) {
+                        buffer_putc(&b, ' ');
+                } else {
+                        c = evc_digit_toascii(c);
+                        if (c > 127) {
+                                if (errh == ERRH_STRICT)
+                                        goto err;
+                                break;
+                        }
+                        else
+                                buffer_putc(&b, c);
+                }
+        }
+
+        if (i == 0)
+                goto err;
+        return buffer_trim(&b);
+
+err:
+        buffer_free(&b);
+        return NULL;
+}
+
 /* Call string_hash(), not this */
 hash_t
 string_update_hash__(Object *v)

@@ -1,4 +1,6 @@
 #include <evilcandy/debug.h>
+#include <evilcandy/enums.h>
+#include <evilcandy/ewrappers.h>
 #include <evilcandy/strto.h>
 #include <evilcandy/vm.h>
 #include <evilcandy/global.h>
@@ -241,6 +243,28 @@ float_conjugate(Frame *fr)
         return VAR_NEW_REF(self);
 }
 
+static enum result_t
+dbl_from_strobj(Object *str, size_t *pos, double *reslt)
+{
+        double d;
+        char *endptr, *buf, *s;
+
+        buf = s = string_get_numerical_asciibuf(str, ERRH_STRICT);
+        if (!s)
+                return RES_ERROR;
+        s = slide(s, NULL);
+        if (evc_strtod(s, &endptr, &d) == RES_ERROR)
+                goto err_free_buf;
+        *reslt = d;
+        *pos = (size_t)(slide(endptr, NULL) - buf);
+        efree(buf);
+        return RES_OK;
+
+err_free_buf:
+        efree(buf);
+        return RES_ERROR;
+}
+
 static Object *
 float_create(Frame *fr)
 {
@@ -268,7 +292,11 @@ float_create(Frame *fr)
         } else if (isvar_string(arg)) {
                 size_t pos;
                 double d;
-                if (string_tod(arg, &pos, &d) == RES_ERROR)
+                /*
+                 * FIXME: does not distinguish between "overflow"
+                 * and "cannot interpret"
+                 */
+                if (dbl_from_strobj(arg, &pos, &d) == RES_ERROR)
                         goto badstring;
                 if (pos != seqvar_size(arg))
                         goto badstring;

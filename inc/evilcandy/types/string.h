@@ -2,6 +2,7 @@
 #define EVILCANDY_TYPES_STRING_H
 
 #include <evilcandy/typedefs.h>
+#include <evilcandy/enums.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -23,5 +24,6 @@ extern size_t string_slide(Object *str, Object *sep, size_t startpos);
 extern bool string_chr(Object *str, long pt);
 extern ssize_t string_search(Object *haystack, Object *needle, size_t startpos);
 extern Object *string_encode(Object *str, int encoding);
+extern char *string_get_numerical_asciibuf(Object *str, enum errhandler_t errh);
 
 #endif /* EVILCANDY_TYPES_STRING_H */

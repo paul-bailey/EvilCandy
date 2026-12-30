@@ -1,6 +1,7 @@
 /* set.c - Implementation of set data type */
 #include <evilcandy/debug.h>
 #include <evilcandy/err.h>
+#include <evilcandy/hash.h>
 #include <evilcandy/string_writer.h>
 #include <evilcandy/vm.h>
 #include <evilcandy/global.h>
@@ -61,34 +62,35 @@ bucketi(struct setvar_t *sv, hash_t hash)
         return hash & (sv->s_size - 1);
 }
 
-static bool
-key_match(Object *key1, Object *key2, hash_t key2_hash)
+static enum result_t
+key_match(Object *key1, Object *key2, hash_t key2_hash, bool *matches)
 {
         /* XXX: DRY violation with 'key_match' in dict.c */
-        bool matches;
-        enum result_t res;
         if (isvar_string(key1)) {
                 if (isvar_string(key2)) {
-                        if (var_hash(key1) != key2_hash)
-                                return false;
-                        return string_eq(key1, key2);
+                        if (var_hash(key1) != key2_hash) {
+                                *matches = false;
+                                return RES_OK;
+                        }
+                        *matches = string_eq(key1, key2);
+                        return RES_OK;
                 }
-                return false;
+                *matches = false;
+                return RES_OK;
         }
 
-        res = var_matches(key1, key2, &matches);
-        if (res == RES_ERROR) {
-                /*
-                 * FIXME: This should only very rare, only in extreme
-                 * cases of recursion, but it can happen, and there is
-                 * currently no good way to propagate the error upstream.
-                 */
-                err_clear();
-                return false;
-        }
-        return matches;
+        return var_matches(key1, key2, matches);
 }
 
+enum {
+        /* Key not found or unhashable. seek_helper() did not raise an exception */
+        SET_ERR_KEY = -1,
+
+        /* Error returned from called function. We propagate these up. */
+        SET_ERR_OTHER = -2,
+};
+
+/* Returns positive index number if match, or a SET_ERR_xxx if not */
 static int
 seek_helper(struct setvar_t *sv, Object *key)
 {
@@ -99,14 +101,19 @@ seek_helper(struct setvar_t *sv, Object *key)
 
         /* XXX: why not store hash *with* key? */
         hash = var_hash(key);
-        if (hash == RES_ERROR)
-                return -1;
+        if (hash == HASH_ERROR)
+                return SET_ERR_KEY;
 
         perturb = hash;
         i = bucketi(sv, hash);
         while ((k = sv->s_keys[i]) != NULL) {
-                if (k != BUCKET_DEAD && key_match(k, key, hash))
-                        break;
+                if (k != BUCKET_DEAD) {
+                        bool match;
+                        if (key_match(k, key, hash, &match) == RES_ERROR)
+                                return SET_ERR_OTHER;
+                        if (match)
+                                break;
+                }
                 /*
                  * Collision or dead entry.  See dict.c for big long
                  * explanation what I'm doing here.  It's the same thing.
@@ -137,6 +144,7 @@ transfer_table(struct setvar_t *sv, size_t old_size)
                         continue;
 
                 hash = var_hash(k);
+                bug_on(hash == HASH_ERROR);
                 perturb = hash;
                 j = bucketi(sv, hash);
                 while (sv->s_keys[j] != NULL) {
@@ -213,49 +221,41 @@ set_shallowcopy(Object *set)
         size_t i, n = sv->s_size;
         Object *new = setvar_instantiate();
         for (i = 0; i < n; i++) {
-                enum result_t res;
                 Object *k = sv->s_keys[i];
                 if (!k || k == BUCKET_DEAD)
                         continue;
-                res = set_additem(new, k, NULL);
-                bug_on(res == RES_ERROR);
-                (void)res;
+                if (set_additem(new, k, NULL) == RES_ERROR) {
+                        VAR_DECR_REF(new);
+                        return ErrorVar;
+                }
         }
         return new;
 }
 
 /* Discard @child from @set, no error if @child was not in @set */
-static void
+static enum result_t
 set_discard(Object *set, Object *child)
 {
         struct setvar_t *sv = (struct setvar_t *)set;
         int i;
 
         i = seek_helper(sv, child);
-        /* XXX: Exception if child is not hashable? */
         if (i < 0)
-                return;
+                return i == SET_ERR_OTHER ? RES_ERROR : RES_OK;
 
         if (sv->s_keys[i] == NULL)
-                return;
+                return RES_OK;
 
         VAR_DECR_REF(sv->s_keys[i]);
         sv->s_keys[i] = BUCKET_DEAD;
         sv->s_used--;
         maybe_shrink_table(sv);
+        return RES_OK;
 }
 
 /* **********************************************************************
  *                      Type callbacks
  ***********************************************************************/
-
-static enum result_t
-do_set_hasitem(Object *set, Object *item, bool *result)
-{
-        /* FIXME: See #78 */
-        *result = set_hasitem(set, item);
-        return RES_OK;
-}
 
 static Object *
 set_sub_op(Object *a, Object *b)
@@ -264,12 +264,17 @@ set_sub_op(Object *a, Object *b)
         size_t i, n = sv->s_size;
         /* XXX: very non-optimal */
         Object *new = set_shallowcopy(a);
+        if (new == ErrorVar)
+                return ErrorVar;
 
         for (i = 0; i < n; i++) {
                 Object *k = sv->s_keys[i];
                 if (!k || k == BUCKET_DEAD)
                         continue;
-                set_discard(new, k);
+                if (set_discard(new, k) == RES_ERROR) {
+                        VAR_DECR_REF(new);
+                        return ErrorVar;
+                }
         }
         return new;
 }
@@ -282,17 +287,21 @@ set_intersection_op(Object *a, Object *b)
         Object *new = setvar_instantiate();
 
         for (i = 0; i < n; i++) {
-                enum result_t res;
+                bool has;
                 Object *k = sv->s_keys[i];
                 if (!k || k == BUCKET_DEAD)
                         continue;
-                if (!set_hasitem(b, k))
+                if (set_hasitem(b, k, &has) == RES_ERROR)
+                        goto err;
+                if (!has)
                         continue;
-                res = set_additem(new, k, NULL);
-                bug_on(res == RES_ERROR);
-                (void)res;
+                if (set_additem(new, k, NULL) == RES_ERROR)
+                        goto err;
         }
         return new;
+err:
+        VAR_DECR_REF(new);
+        return ErrorVar;
 }
 
 static Object *
@@ -308,44 +317,52 @@ set_union_op(Object *a, Object *b)
 
         for (i = 0; i < 2; i++) {
                 for (j = 0; j < sv[i]->s_size; j++) {
-                        enum result_t res;
                         Object *k = sv[i]->s_keys[j];
                         if (!k || k == BUCKET_DEAD)
                                 continue;
-                        res = set_additem(new, k, NULL);
-                        bug_on(res == RES_ERROR);
-                        (void)res;
+                        if (set_additem(new, k, NULL) == RES_ERROR) {
+                                VAR_DECR_REF(new);
+                                return ErrorVar;
+                        }
                 }
         }
         return new;
 }
 
 /* helper to set_exclusive_op */
-static void
+static enum result_t
 set_exclusive_from_one(Object *output, Object *this_set, Object *other_set)
 {
         struct setvar_t *sv = (struct setvar_t *)this_set;
         size_t i;
         for (i = 0; i < sv->s_size; i++) {
-                enum result_t res;
+                bool has;
                 Object *k = sv->s_keys[i];
                 if (!k || k == BUCKET_DEAD)
                         continue;
-                if (set_hasitem(other_set, k))
+                if (set_hasitem(other_set, k, &has) == RES_ERROR)
+                        return RES_ERROR;
+                if (has)
                         continue;
-                res = set_additem(output, k, NULL);
-                bug_on(res == RES_ERROR);
-                (void)res;
+                if (set_additem(output, k, NULL) == RES_ERROR)
+                        return RES_ERROR;
         }
+        return RES_OK;
 }
 
 static Object *
 set_exclusive_op(Object *a, Object *b)
 {
         Object *new = setvar_instantiate();
-        set_exclusive_from_one(new, a, b);
-        set_exclusive_from_one(new, b, a);
+        if (set_exclusive_from_one(new, a, b))
+                goto err;
+        if (set_exclusive_from_one(new, b, a))
+                goto err;
         return new;
+
+err:
+        VAR_DECR_REF(new);
+        return ErrorVar;
 }
 
 static Object *
@@ -390,10 +407,13 @@ set_cmpeq(Object *a, Object *b, bool *result)
         /* Sizes are equal, so if a is a subset of b then a == b */
         sv = (struct setvar_t *)a;
         for (i = 0; i < sv->s_size; i++) {
+                bool has;
                 Object *k = sv->s_keys[i];
                 if (!k || k == BUCKET_DEAD)
                         continue;
-                if (!set_hasitem(b, k)) {
+                if (set_hasitem(b, k, &has) == RES_ERROR)
+                        return RES_ERROR;
+                if (!has) {
                         *result = false;
                         return RES_OK;
                 }
@@ -486,7 +506,7 @@ static const struct operator_methods_t set_op_methods = {
 static const struct map_methods_t set_map_methods = {
         .getitem = NULL,
         .setitem = NULL,
-        .hasitem = do_set_hasitem,
+        .hasitem = set_hasitem,
 };
 
 static const struct type_method_t set_cb_methods[] = {
@@ -546,7 +566,8 @@ set_additem(Object *set, Object *child, Object **unique)
 
         i = seek_helper(sv, child);
         if (i < 0) {
-                err_hashable(child, NULL);
+                if (i == SET_ERR_KEY)
+                        err_hashable(child, NULL);
                 return RES_ERROR;
         }
 
@@ -627,17 +648,28 @@ setvar_new(Object *seq)
 }
 
 /**
- * set_hasitem - Return true if @set has item matching @item.
+ * set_hasitem - determine if @item is in @set
+ * @result: (output) true if @item is in set, false if not or if @item is
+ *          unhashable.  Unreliable if RES_ERROR is returned.
+ *
+ * Return: RES_OK if a search was concluded normally (whether @result is true
+ * or false), RES_ERROR if an error was encountered.
  */
-bool
-set_hasitem(Object *set, Object *item)
+enum result_t
+set_hasitem(Object *set, Object *item, bool *result)
 {
         int i;
-        if (!item)
-                return 0;
+        if (!item) {
+                *result = false;
+                return RES_OK;
+        }
         bug_on(!isvar_set(set));
         i = seek_helper((struct setvar_t *)set, item);
-        return i >= 0 && ((struct setvar_t *)set)->s_keys[i] != NULL;
+        if (i == SET_ERR_OTHER)
+                return RES_ERROR;
+
+        *result = (i >= 0 && ((struct setvar_t *)set)->s_keys[i] != NULL);
+        return RES_OK;
 }
 
 

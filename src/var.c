@@ -1137,6 +1137,7 @@ var_traverse(Object *sequential,
         return ret;
 }
 
+/* If @v is unhashable, returns HASH_ERROR but does not raise an exception */
 hash_t
 var_hash(Object *v)
 {

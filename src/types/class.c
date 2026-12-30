@@ -37,6 +37,24 @@ struct instance_t {
 #define V2TP(obj_)        ((struct type_t *)(obj_))
 #define V2INST(obj_)      ((struct instance_t *)(obj_))
 
+/*
+ *              Urgent!!  See #78
+ *
+ * FIXME:  This local wrapper is a temporary hack to fix set.c as per #78.
+ * But that means class.c now needs to be set up as well, since calling code
+ * is several layers deep into not propagating errors upstream.
+ */
+static bool
+set_hasitem_(Object *set, Object *item)
+{
+        bool ret;
+        if (set_hasitem(set, item, &ret) == RES_ERROR) {
+                err_clear();
+                ret = false;
+        }
+        return ret;
+}
+
 static Object *
 maybe_bind_function(Object *instance, Object *maybe_function)
 {
@@ -54,7 +72,7 @@ item_access_permitted(Frame *fr, struct type_t *class, Object *key)
 {
         if (!class->priv)
                 return true;
-        if (set_hasitem(class->priv, key)) {
+        if (set_hasitem_(class->priv, key)) {
                 Object *inst;
                 if (!fr)
                         return false;
@@ -72,10 +90,10 @@ item_write_access_permitted(Frame *fr, struct type_t *class, Object *key)
 {
         if (!class->all_priv)
                 return true;
-        if (set_hasitem(class->all_priv, key)) {
+        if (set_hasitem_(class->all_priv, key)) {
                 Object *inst;
 
-                if (!fr || !class->priv || !set_hasitem(class->priv, key))
+                if (!fr || !class->priv || !set_hasitem_(class->priv, key))
                         return false;
 
                 inst = vm_get_this(fr);
@@ -395,7 +413,7 @@ static enum result_t
 type_add_to_seen(Object *item, void *data)
 {
         struct init_private_t *ip = (struct init_private_t *)data;
-        if (!set_hasitem(ip->seen_set, item)) {
+        if (!set_hasitem_(ip->seen_set, item)) {
                 if (set_additem(ip->priv_set, item, NULL) == RES_ERROR)
                         return RES_ERROR;
         }

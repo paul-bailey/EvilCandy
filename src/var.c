@@ -584,10 +584,9 @@ var_hasitem(Object *container, Object *item, bool *result)
 {
         const struct seq_methods_t *sqm = container->v_type->sqm;
         const struct map_methods_t *mpm = container->v_type->mpm;
-        if (sqm && sqm->hasitem) {
-                *result = sqm->hasitem(container, item);
-                return RES_OK;
-        }
+        if (sqm && sqm->hasitem)
+                return sqm->hasitem(container, item, result);
+
         if (mpm && mpm->hasitem) {
                 if (!isvar_string(item)) {
                         *result = false;

@@ -48,8 +48,12 @@ struct map_methods_t {
 
 struct seq_methods_t {
         Object *(*getitem)(Object *, size_t);
-        /* @haystack is this type; @needle must be type-checked */
-        bool (*hasitem)(Object *haystack, Object *needle);
+        /*
+         * @haystack is this type; @needle must be type-checked
+         * Do not raise exceptions for wrong needle type, just set result to
+         * false.  Do propagate other errors, especially recursion errors.
+         */
+        enum result_t (*hasitem)(Object *haystack, Object *needle, bool *result);
         enum result_t (*setitem)(Object *, size_t, Object *);
         Object *(*getslice)(Object *, ssize_t start,
                             ssize_t stop, ssize_t step);

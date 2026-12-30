@@ -86,8 +86,8 @@ range_getslice(Object *rng, ssize_t start, ssize_t stop, ssize_t step)
         return ret;
 }
 
-static bool
-range_hasitem(Object *rng, Object *item)
+static enum result_t
+range_hasitem(Object *rng, Object *item, bool *result)
 {
         struct rangevar_t *r;
         long long ival;
@@ -98,18 +98,24 @@ range_hasitem(Object *rng, Object *item)
 
         /* TODO: error for non-integers? */
         if (!isvar_int(item))
-                return false;
+                goto return_false;
 
         ival = intvar_toll(item);
 
         if (ival < r->start || ival >= r->stop)
-                return false;
+                goto return_false;
 
         /* need to figure out if ival would be stepped over */
         /* XXX arbitrary modulo, is there a faster way? */
         if (((ival - r->start) % r->step) != 0)
-                return false;
-        return true;
+                goto return_false;
+
+        *result = true;
+        return RES_OK;
+
+return_false:
+        *result = false;
+        return RES_OK;
 }
 
 static enum result_t

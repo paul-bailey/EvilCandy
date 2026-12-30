@@ -126,19 +126,22 @@ bytes_getslice(Object *bytes, ssize_t start, ssize_t stop, ssize_t step)
         return bytesvar_nocopy(dst, count);
 }
 
-static bool
-bytes_hasitem(Object *bytes, Object *ival)
+static enum result_t
+bytes_hasitem(Object *bytes, Object *ival, bool *result)
 {
         bug_on(!isvar_bytes(bytes));
         if (isvar_int(ival)) {
                 size_t n;
                 unsigned char *data;
                 int x = intvar_to_byte(ival, true);
-                if (x < 0)
-                        return false;
+                if (x < 0) {
+                        *result = false;
+                        return RES_OK;
+                }
                 n = seqvar_size(bytes);
                 data = bytes_get_data(bytes);
-                return memchr(data, x, n) != NULL;
+                *result = memchr(data, x, n) != NULL;
+                return RES_OK;
         } else if (isvar_bytes(ival)) {
                 const unsigned char *haystack, *needle;
                 size_t hlen, nlen;
@@ -148,10 +151,11 @@ bytes_hasitem(Object *bytes, Object *ival)
                 needle = bytes_get_data(ival);
                 nlen = seqvar_size(ival);
 
-                return evc_memmem(haystack, hlen, needle, nlen) != NULL;
+                *result = evc_memmem(haystack, hlen, needle, nlen) != NULL;
+                return RES_OK;
         } else {
-                /* XXX: error instead? */
-                return false;
+                *result = false;
+                return RES_OK;
         }
 }
 

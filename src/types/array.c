@@ -460,8 +460,8 @@ array_setitem(Object *array, size_t i, Object *child)
         return RES_OK;
 }
 
-static bool
-array_hasitem(Object *array, Object *item)
+static enum result_t
+array_hasitem(Object *array, Object *item, bool *result)
 {
         size_t i, n;
         Object **data;
@@ -473,11 +473,14 @@ array_hasitem(Object *array, Object *item)
         for (i = 0; i < n; i++) {
                 bool matches;
                 if (var_matches(data[i], item, &matches) == RES_ERROR)
-                        err_clear();
-                else if (matches)
-                        return true;
+                        return RES_ERROR;
+                else if (matches) {
+                        *result = true;
+                        return RES_OK;
+                }
         }
-        return false;
+        *result = false;
+        return RES_OK;
 }
 
 /**

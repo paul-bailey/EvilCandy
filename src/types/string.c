@@ -2609,18 +2609,20 @@ string_getitem(Object *str, size_t idx)
         return stringvar_from_points(pts, 1, SF_COPY);
 }
 
-static bool
-string_hasitem(Object *str, Object *substr)
+static enum result_t
+string_hasitem(Object *str, Object *substr, bool *result)
 {
         ssize_t idx;
 
         bug_on(!isvar_string(str));
-        /* XXX policy, throw error instead? */
-        if (!isvar_string(substr))
-                return false;
+        if (!isvar_string(substr)) {
+                *result = false;
+                return RES_OK;
+        }
 
         idx = find_or_count(str, substr, SF_SUPPRESS);
-        return idx >= 0;
+        *result = idx >= 0;
+        return RES_OK;
 }
 
 static Object *

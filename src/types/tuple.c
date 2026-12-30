@@ -243,9 +243,8 @@ tuple_getslice(Object *obj, ssize_t start, ssize_t stop, ssize_t step)
         return ret;
 }
 
-
-static bool
-tuple_hasitem(Object *tup, Object *item)
+static enum result_t
+tuple_hasitem(Object *tup, Object *item, bool *result)
 {
         size_t i, n;
         Object **data;
@@ -255,12 +254,15 @@ tuple_hasitem(Object *tup, Object *item)
         data = tuple_get_data(tup);
         for (i = 0; i < n; i++) {
                 bool matches;
-                if (var_matches(data[i], item, &matches) == RES_ERROR)
-                        err_clear();
-                else if (matches)
-                        return true;
+                if (var_matches(data[i], item, &matches) == RES_ERROR) {
+                        return RES_ERROR;
+                } else if (matches) {
+                        *result = true;
+                        return RES_OK;
+                }
         }
-        return false;
+        *result = false;
+        return RES_OK;
 }
 
 /* Also an API func, so not static */

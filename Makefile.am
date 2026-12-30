@@ -338,6 +338,10 @@ evilcandy_docs = \
         Documentation/langref/tokens.rst \
         Documentation/libref/index.rst
 
+# Distribute only frozen memos from memos/published/.
+# Editable drafts remain available from the Github repository.
+evc_memos =
+
 # FIXME: string_include.c won't have a depfile if placed here,
 # but I can't put it in noinst_HEADERS, because then `make headercheck`
 # will fail.
@@ -351,6 +355,9 @@ EXTRA_DIST = \
         $(evilcandy_demos) \
         $(evilcandy_docs) \
         etc/evilcandy.1 \
+        memos/README.md \
+        memos/template.md \
+        $(evc_memos) \
         source_tree_layout.txt \
         ROADMAP.md \
         AGENTS.md \

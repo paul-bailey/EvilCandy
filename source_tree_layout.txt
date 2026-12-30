@@ -38,6 +38,12 @@
         |
         +-------tools/          Source code generators & such.
         |
+        +-------memos/          ADR-like memoranda
+        |       |
+        |       +--drafts/      Mutable, editable draft memos
+        |       |
+        |       +--published/   Immutable, frozen, numbered memos
+        |
         +------etc/             Miscellaneous files and programs.
         |       |
         |       +- evilcandy.1  man page for evilcandy.

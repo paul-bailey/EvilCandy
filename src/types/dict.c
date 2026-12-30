@@ -146,35 +146,27 @@ bucket_alloc(struct dictvar_t *dict)
         /* Don't need to memset map, that's done in transfer_table() */
 }
 
-static bool
-key_match(Object *key1, Object *key2, hash_t key2_hash)
+static enum result_t
+key_match(Object *key1, Object *key2, hash_t key2_hash, bool *matches)
 {
         /*
          * Since we already have the hash of key2 and since keys are
          * usually strings, try to fast-path this.
          */
-        bool matches;
-        enum result_t res;
         if (isvar_string(key1)) {
                 if (isvar_string(key2)) {
-                        if (var_hash(key1) != key2_hash)
-                                return false;
-                        return string_eq(key1, key2);
+                        if (var_hash(key1) != key2_hash) {
+                                *matches = false;
+                                return RES_OK;
+                        }
+                        *matches = string_eq(key1, key2);
+                        return RES_OK;
                 }
-                return false;
+                *matches = false;
+                return RES_OK;
         }
 
-        res = var_matches(key1, key2, &matches);
-        if (res == RES_ERROR) {
-                /*
-                 * FIXME: This should only very rare, only in extreme
-                 * cases of recursion, but it can happen, and there is
-                 * currently no good way to propagate the error upstream.
-                 */
-                err_clear();
-                return false;
-        }
-        return matches;
+        return var_matches(key1, key2, matches);
 }
 
 static void
@@ -189,6 +181,14 @@ bucketi(struct dictvar_t *dict, hash_t hash)
         return hash & (dict->d_size - 1);
 }
 
+enum {
+        /* Key not found or unhashable. seek_helper() did not raise an exception */
+        DICT_ERR_KEY = -1,
+        /* Error returned from called function. We propagate these up. */
+        DICT_ERR_OTHER = -2,
+};
+
+/* Returns pos. index number if match, or a DICT_ERR_xxx if not */
 static int
 seek_helper(struct dictvar_t *dict, Object *key)
 {
@@ -199,13 +199,18 @@ seek_helper(struct dictvar_t *dict, Object *key)
 
         hash = var_hash(key);
         if (hash == HASH_ERROR)
-                return -1;
+                return DICT_ERR_KEY;
 
         perturb = hash;
         i = bucketi(dict, hash);
         while ((k = dict->d_keys[i]) != NULL) {
-                if (k != BUCKET_DEAD && key_match(k, key, hash))
-                        break;
+                if (k != BUCKET_DEAD) {
+                        bool match;
+                        if (key_match(k, key, hash, &match) == RES_ERROR)
+                                return DICT_ERR_OTHER;
+                        if (match)
+                                break;
+                }
                 /*
                  * Collision or dead entry.
                  *
@@ -427,7 +432,8 @@ dict_insert(Object *dict, Object *key,
 
         i = seek_helper(d, key);
         if (i < 0) {
-                err_hashable(key, NULL);
+                if (i == DICT_ERR_KEY)
+                        err_hashable(key, NULL);
                 return RES_ERROR;
         }
 
@@ -488,7 +494,10 @@ dict_hasitem(Object *dict, Object *key, bool *result)
         bug_on(!isvar_dict(dict));
 
         i = seek_helper(V2D(dict), key);
-        *result = i >= 0 && V2D(dict)->d_keys[i] != NULL;
+        if (i == DICT_ERR_OTHER)
+                return RES_ERROR;
+
+        *result = i >= 0 && (V2D(dict)->d_keys[i] != NULL);
         return RES_OK;
 }
 
@@ -564,6 +573,8 @@ dict_cmpeq(Object *a, Object *b, bool *result)
                         continue;
 
                 vb = dict_getitem(b, k);
+                if (vb == ErrorVar)
+                        goto unlock_err;
                 if (!vb) {
                         *result = false;
                         goto unlock;
@@ -571,8 +582,7 @@ dict_cmpeq(Object *a, Object *b, bool *result)
                 if (var_matches(da->d_vals[i], vb, result)
                     == RES_ERROR) {
                         VAR_DECR_REF(vb);
-                        dict_unlock(da);
-                        return RES_ERROR;
+                        goto unlock_err;
                 }
                 VAR_DECR_REF(vb);
                 if (!(*result))
@@ -582,6 +592,10 @@ dict_cmpeq(Object *a, Object *b, bool *result)
 unlock:
         dict_unlock(da);
         return RES_OK;
+
+unlock_err:
+        dict_unlock(da);
+        return RES_ERROR;
 }
 
 static bool
@@ -809,9 +823,8 @@ dict_append_one_iterable(Object *items, void *data)
                 goto err_free_k;
         bug_on(!v);
 
-        dict_setitem(dict, k, v);
+        res = dict_setitem(dict, k, v);
         VAR_DECR_REF(v);
-        res = RES_OK;
 
 err_free_k:
         VAR_DECR_REF(k);
@@ -842,14 +855,19 @@ dict_create(Frame *fr)
         dict = dictvar_new();
         if (arg) {
                 if (isvar_dict(arg)) {
-                        dict_copyto(dict, arg);
+                        if (dict_copyto(dict, arg) == RES_ERROR)
+                                goto err_free_dict;
                 } else if (dict_append_iterable(dict, arg) == RES_ERROR) {
-                        VAR_DECR_REF(dict);
-                        return ErrorVar;
+                        goto err_free_dict;
                 }
         }
-        dict_copyto(dict, kwargs);
+        if (dict_copyto(dict, kwargs) == RES_ERROR)
+                goto err_free_dict;
         return dict;
+
+err_free_dict:
+        VAR_DECR_REF(dict);
+        return ErrorVar;
 }
 
 static const struct type_method_t dict_cb_methods[] = {
@@ -1117,7 +1135,8 @@ dictvar_from_methods(Object *parent,
  * @o:  Me
  * @s:  Key
  *
- * Return: child matching @key, or NULL if not found.
+ * Return: child matching @key, NULL if not found, or ErrorVar
+ *      if error encountered.
  *      Calling code must decide whether NULL is an error or not
  */
 Object *
@@ -1130,8 +1149,11 @@ dict_getitem(Object *o, Object *key)
         bug_on(!isvar_dict(o));
 
         i = seek_helper(d, key);
-        if (i < 0 || d->d_keys[i] == NULL)
+        if (i < 0 || d->d_keys[i] == NULL) {
+                if (i == DICT_ERR_OTHER)
+                        return ErrorVar;
                 return NULL;
+        }
 
         VAR_INCR_REF(d->d_vals[i]);
         return d->d_vals[i];

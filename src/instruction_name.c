@@ -59,8 +59,12 @@ instruction_from_key(Object *key)
 
         dict = assert_dict_init();
         v = dict_getitem(dict, key);
-        if (v == NULL)
+        if (v == NULL || v == ErrorVar) {
+                /* FIXME: See #78.  Need to propagate this */
+                if (v == ErrorVar)
+                        err_clear();
                 return -1;
+        }
         bug_on(!isvar_int(v));
         ival = intvar_toi(v);
         VAR_DECR_REF(v);

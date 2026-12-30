@@ -550,6 +550,11 @@ var_hasattr(Frame *frame, Object *obj, Object *key)
         bool has;
         if (isvar_instance(obj)) {
                 Object *value = instance_getattr(frame, obj, key);
+                if (value == ErrorVar) {
+                        /* FIXME: See #78.  Need to propagate this upstream */
+                        err_clear();
+                        return false;
+                }
                 if (value) {
                         VAR_DECR_REF(value);
                         return true;

@@ -487,7 +487,9 @@ convert_enum(int typec, Object *uarg, const char **fmt, va_list ap,
 
         if (uarg) {
                 v = dict_getitem(dict, uarg);
-                if (!v) {
+                if (!v || v == ErrorVar) {
+                        if (v == ErrorVar)
+                                return RES_ERROR;
                         if (!!(flags & GAF_MANDO)) {
                                 vmerr_notindict(fname, uarg);
                                 return RES_ERROR;

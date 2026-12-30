@@ -625,8 +625,11 @@ instance_getattr(Frame *fr, Object *instance, Object *key)
                 goto notfound;
 
         ret = dict_getitem(inst->inst_attr, key);
-        if (ret)
+        if (ret && ret != ErrorVar)
                 goto found;
+        /* FIXME: See #78.  Propagate errors */
+        if (ret == ErrorVar)
+                err_clear();
         ret = type_getitem(fr, (Object *)(instance->v_type), key);
         if (ret)
                 goto found;
@@ -695,6 +698,8 @@ instance_call(Object *instance, Object *method_name,
          */
         Object *ret;
         Object *method = instance_getattr(NULL, instance, method_name);
+        if (method == ErrorVar)
+                return ErrorVar;
         if (!method)
                 return NULL;
         if (!isvar_method(method)) {

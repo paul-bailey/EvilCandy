@@ -1931,6 +1931,11 @@ vm_symbol_exists(Object *key)
          */
         Object *val;
         val = dict_getitem(vm.globals, key);
+        if (val == ErrorVar) {
+                /* FIXME: See #78.  Propagate this upstream */
+                err_clear();
+                return false;
+        }
         if (val)
                 VAR_DECR_REF(val);
         return val != NULL;

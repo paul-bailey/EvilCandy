@@ -257,10 +257,16 @@ as_swap_pos(struct assemble_t *a, token_pos_t pos)
 static bool
 as_is_ialocal(struct assemble_t *a, Object *name)
 {
+        bool has;
+        enum result_t status;
+
         if (!a->localdict)
                 return false;
         bug_on(!isvar_string(name));
-        return var_hasitem(a->localdict, name);
+
+        status = var_hasitem(a->localdict, name, &has);
+        bug_on(status == RES_ERROR);
+        return has;
 }
 
 static int

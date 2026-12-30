@@ -547,6 +547,7 @@ var_getattr_or_null(Frame *frame, Object *obj, Object *key)
 bool
 var_hasattr(Frame *frame, Object *obj, Object *key)
 {
+        bool has;
         if (isvar_instance(obj)) {
                 Object *value = instance_getattr(frame, obj, key);
                 if (value) {
@@ -556,31 +557,47 @@ var_hasattr(Frame *frame, Object *obj, Object *key)
                 return false;
 
         }
-        return var_hasitem(obj->v_type->methods, key);
+
+        /*
+         * FIXME: change var_hasattr and its callers to propagate
+         * this error upstream.
+         */
+        if (var_hasitem(obj->v_type->methods, key, &has) == RES_ERROR) {
+                err_clear();
+                has = false;
+        }
+        return has;
 }
 
 /**
- * var_hasitem - Implement the has keyword
- * @container: the lval 'a' of 'a has b'
- * @item:      the rval 'b' of 'a has b'
+ * var_hasitem - Check if @item is an item (not an attribute) contained by @container
+ * @container: the containing object
+ * @item:      the item in the object
+ * @result:    boolean result: true if @item or something matching it is stored by
+ *             @container, false if not.  Unlike with var_get, built-in attributes
+ *             and properties are not a consideration.
  *
- * Return: true if @item is stored by @container, false if not.
- *      Unlike with var_get, built-in attributes and properties are not
- *      a consideration.
+ * Return: RES_OK or RES_ERROR.  @result is unreliable if RES_ERROR.
  */
-bool
-var_hasitem(Object *container, Object *item)
+enum result_t
+var_hasitem(Object *container, Object *item, bool *result)
 {
         const struct seq_methods_t *sqm = container->v_type->sqm;
         const struct map_methods_t *mpm = container->v_type->mpm;
-        if (sqm && sqm->hasitem)
-                return sqm->hasitem(container, item);
-        if (mpm && mpm->hasitem) {
-                if (!isvar_string(item))
-                        return false;
-                return mpm->hasitem(container, item);
+        if (sqm && sqm->hasitem) {
+                *result = sqm->hasitem(container, item);
+                return RES_OK;
         }
-        return false;
+        if (mpm && mpm->hasitem) {
+                if (!isvar_string(item)) {
+                        *result = false;
+                        return RES_OK;
+                }
+                *result = mpm->hasitem(container, item);
+                return RES_OK;
+        }
+        *result = false;
+        return RES_OK;
 }
 
 /*
@@ -854,10 +871,14 @@ var_compare_iarg(Object *a, Object *b, int iarg, bool *result)
                 cmp = !matches;
                 break;
         case IARG_HAS:
-                cmp = var_hasitem(a, b);
+                if (var_hasitem(a, b, &matches) == RES_ERROR)
+                        return RES_ERROR;
+                cmp = matches;
                 break;
         case IARG_IN:
-                cmp = var_hasitem(b, a);
+                if (var_hasitem(b, a, &matches) == RES_ERROR)
+                        return RES_ERROR;
+                cmp = matches;
                 break;
         case IARG_INSTANCEOF:
                 if (!isvar_type(b)) {

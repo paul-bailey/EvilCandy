@@ -10,8 +10,9 @@
 /**
  * evc_getcwd - Get current working directory
  *
- * Return: String object of current working directory.  Note that this
- * is NOT NECESSARILY the same as the current import directory.
+ * Return: String object of current working directory, or NULL if error.
+ * Note that this is NOT NECESSARILY the same as the current import
+ * directory.
  */
 Object *
 evc_getcwd(void)
@@ -37,6 +38,7 @@ evc_getcwd(void)
                 return NULL;
         }
 
+        /* FIXME: See issue #87 */
         ret = stringvar_new(wd);
         efree(wd);
         return ret;

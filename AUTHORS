@@ -1,9 +1,13 @@
 Authors
 =======
 
-Paul Bailey <roscidcup@falstaffandme.com>
+Human Authors and Maintainers
+-----------------------------
 
-Website: https://falstaffandme.com
+Paul Bailey
+
+:email: <roscidcup@falstaffandme.com>
+:Website: https://falstaffandme.com
 
 This branch of the project was derived from a private repo of mine.
 While all of the code is mine, some inspirations include:
@@ -15,5 +19,33 @@ While all of the code is mine, some inspirations include:
   which has a wonderful chapter on the development of programming
   languages in general.
 
+* Really old versions of python floating about the Internet, when it was
+  still written in human-readable K&R-style C, by Guido van Rossum.
+
+Generative AI Tooling and Assistance
+------------------------------------
+
+The following AI systems were used:
+
+* **Codex (openAI)** — Specific uses described in the subsections below.
+* **ChatGPT (openAI)** — Advice on broad programming issues relavant to EvilCandy.
+
+Core program
+~~~~~~~~~~~~
+
+**AI was not used to generate any of the core program's source code.**
+Codex was used a lot for review, debugging, and general spitballing.
+
+Tests
+~~~~~
+
+Paul Bailey for most of it.
+Generative AI (codex) for most of the regression test shell scripts (I no
+like bash) and some of the individual unit tests in test/c/programs/unit_tests/
+
+Demos
+~~~~~
+
+Paul Bailey for some, generative AI (codex) for others.
 
 .. : vim: set syntax=rst :

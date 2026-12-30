@@ -477,16 +477,19 @@ dict_insert(Object *dict, Object *key,
         return RES_OK;
 }
 
-static int
-dict_hasitem(Object *dict, Object *key)
+static enum result_t
+dict_hasitem(Object *dict, Object *key, bool *result)
 {
         int i;
-        if (!key)
-                return 0;
+        if (!key) {
+                *result = false;
+                return RES_OK;
+        }
         bug_on(!isvar_dict(dict));
 
         i = seek_helper(V2D(dict), key);
-        return i >= 0 && V2D(dict)->d_keys[i] != NULL;
+        *result = i >= 0 && V2D(dict)->d_keys[i] != NULL;
+        return RES_OK;
 }
 
 /*

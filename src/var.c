@@ -592,8 +592,7 @@ var_hasitem(Object *container, Object *item, bool *result)
                         *result = false;
                         return RES_OK;
                 }
-                *result = mpm->hasitem(container, item);
-                return RES_OK;
+                return mpm->hasitem(container, item, result);
         }
         *result = false;
         return RES_OK;

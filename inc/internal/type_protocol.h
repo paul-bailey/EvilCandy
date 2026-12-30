@@ -42,16 +42,22 @@ struct map_methods_t {
         Object *(*getitem)(Object *d, Object *key);
         enum result_t (*setitem)(Object *d,
                                  Object *key, Object *item);
-        /* @d is this type; @key must be type-checked */
-        int (*hasitem)(Object *d, Object *key);
+        /*
+         * @d is this type; @key must be type-checked
+         * Do not raise exceptions if @key is unhashable or an invalid type;
+         * just set *result to false in that case.
+         * Do propagate other errors, especially recursion errors.
+         */
+        enum result_t (*hasitem)(Object *d, Object *key, bool *result);
 };
 
 struct seq_methods_t {
         Object *(*getitem)(Object *, size_t);
         /*
          * @haystack is this type; @needle must be type-checked
-         * Do not raise exceptions for wrong needle type, just set result to
-         * false.  Do propagate other errors, especially recursion errors.
+         * Do not raise exceptions for wrong needle type; if the type makes no
+         * sense for the check, just set *result to false.
+         * Do propagate other errors, especially recursion errors.
          */
         enum result_t (*hasitem)(Object *haystack, Object *needle, bool *result);
         enum result_t (*setitem)(Object *, size_t, Object *);

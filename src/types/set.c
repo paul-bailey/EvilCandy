@@ -249,10 +249,12 @@ set_discard(Object *set, Object *child)
  *                      Type callbacks
  ***********************************************************************/
 
-static int
-do_set_hasitem(Object *set, Object *item)
+static enum result_t
+do_set_hasitem(Object *set, Object *item, bool *result)
 {
-        return set_hasitem(set, item);
+        /* FIXME: See #78 */
+        *result = set_hasitem(set, item);
+        return RES_OK;
 }
 
 static Object *

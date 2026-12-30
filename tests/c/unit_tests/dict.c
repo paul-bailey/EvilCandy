@@ -89,14 +89,14 @@ test_dict_collisions(struct tap_t *tap)
         expected[2] = keys[4];
         expected[3] = keys[5];
         DICT_CHECK(order_is(dict, expected, NKEYS - 2));
-        DICT_CHECK(dict_setitem_exclusive(dict, keys[3], keys[4]) == RES_ERROR);
-        DICT_CHECK(dict_setitem_replace(dict, keys[0], keys[4]) == RES_ERROR);
+        DICT_CHECK(dict_setitem_exclusive(dict, keys[3], keys[4]) == RES_ERROR_NORAISE);
+        DICT_CHECK(dict_setitem_replace(dict, keys[0], keys[4]) == RES_ERROR_NORAISE);
         DICT_CHECK(!err_occurred());
         DICT_CHECK(seqvar_size(dict) == NKEYS - 2);
         DICT_CHECK(lookup_is(dict, keys[3], keys[3]));
         DICT_CHECK(lookup_is(dict, keys[0], NULL));
         DICT_CHECK(order_is(dict, expected, NKEYS - 2));
-        DICT_CHECK(dict_setitem(dict, keys[0], NULL) == RES_ERROR);
+        DICT_CHECK(dict_setitem(dict, keys[0], NULL) == RES_ERROR_NORAISE);
         DICT_CHECK(!err_occurred());
 
         DICT_CHECK(dict_setitem(dict, keys[2], keys[2]) == RES_OK);
@@ -213,9 +213,9 @@ test_dict_ownership(struct tap_t *tap)
         DICT_CHECK(equal_key->v_refcnt == 1);
 
         /* Failure must change neither contents nor ownership. */
-        DICT_CHECK(dict_setitem_exclusive(dict, equal_key, replacement) == RES_ERROR);
+        DICT_CHECK(dict_setitem_exclusive(dict, equal_key, replacement) == RES_ERROR_NORAISE);
         DICT_CHECK(!err_occurred());
-        DICT_CHECK(dict_setitem_replace(dict, missing, replacement) == RES_ERROR);
+        DICT_CHECK(dict_setitem_replace(dict, missing, replacement) == RES_ERROR_NORAISE);
         DICT_CHECK(!err_occurred());
         DICT_CHECK(seqvar_size(dict) == 1);
         DICT_CHECK(lookup_is(dict, key, value));
@@ -242,7 +242,7 @@ test_dict_ownership(struct tap_t *tap)
         DICT_CHECK(seqvar_size(dict) == 0);
         DICT_CHECK(order_is(dict, expected, 0));
         DICT_CHECK(lookup_is(dict, key, NULL));
-        DICT_CHECK(dict_setitem(dict, key, NULL) == RES_ERROR);
+        DICT_CHECK(dict_setitem(dict, key, NULL) == RES_ERROR_NORAISE);
         DICT_CHECK(!err_occurred());
 
         /* Leave an entry for destruction to release. */

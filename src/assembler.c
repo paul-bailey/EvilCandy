@@ -2509,12 +2509,14 @@ assemble_declare(struct assemble_t *a, struct token_t *name,
                 add_instr(a, INSTR_NEW_GLOBAL, 0, namei);
         } else if (!!(flags & FE_TOP)) {
                 /* Interactive, top-level scope */
+                enum result_t res;
                 namei = as_seek_rodata_tok(a, name);
                 add_instr(a, INSTR_NEW_NAME, 0, namei);
                 bug_on(!a->localdict);
                 /* We really just care about the key, hence NullVar */
-                if (dict_setitem_exclusive(a->localdict, name->v, NullVar)
-                    == RES_ERROR) {
+                res = dict_setitem_exclusive(a->localdict, name->v, NullVar);
+                if (res != RES_OK) {
+                        bug_on(res != RES_ERROR_NORAISE);
                         err_setstr(SyntaxError,
                                    "Redefining variable (%N)", name->v);
                         return -1;

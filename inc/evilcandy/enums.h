@@ -45,20 +45,35 @@ enum {
  * there are so many instances where a NULL result should not cause an
  * exception.)
  *
+ * If an API function returns an enum result_t without documenting the return
+ * value, assume the only two possible returns are RES_OK or RES_ERROR.
+ * Functions which return an error without raising an exception MUST return
+ * RES_ERROR_NORAISE or one of its rarer counterparts as documented below,
+ * and it must document that in the description.
+ *
  * @RES_OK:             Success
  * @RES_EXCEPTION:      User raised an exception
  * @RES_RETURN:         Return from function or script.  Used only by VM
  * @RES_YIELD:          Return from a generator.  Used only by VM
- * @RES_ERROR:          Marklar error. Sometimes I plan ahead and think
- *                      things through.  Other times I type away YOLO-like
- *                      and say "I should return an error code here but I
- *                      haven't defined any yet, so I'll just return my
- *                      trusty old -1 for now and change it later."
- *                      Don't judge, you KNOW you do it too.
- *                      Anyway, it's "later" now, and I can't be bothered
+ * @RES_ERROR:          Marklar error. Sometimes I plan ahead and think things
+ *                      through.  Other times I type away YOLO-like and say "I
+ *                      should return an error code here but I haven't defined
+ *                      any yet, so I'll just return my trusty old -1 for now
+ *                      and change it later." Don't judge, you KNOW you do it
+ *                      too.  Anyway, it's "later" now, and I can't be bothered
  *                      to track down all those -1s.
+ * @RES_ERROR_NORAISE:  Function encountered specifically an error which has not
+ *                      resulted in a raised exception; caller must decide
+ *                      whether to raise the exception or not.  This error is
+ *                      intended so that callers know exactly what kind of error
+ *                      has occurred one level down in function scope (due to
+ *                      that function's documentation); do not use it for other
+ *                      unknown errors downfield, where you would have to check
+ *                      err_occurred() to find out the error.
  *
- * Some rarely used ones...
+ * Some rarely used ones... alternatives to RES_ERROR_NORAISE, where a more
+ * detailed description of the error may be needed.  Functions which return
+ * these MUST document so clearly.
  *
  * @RES_EPERMIT:        Permission denied. Used only for a small set of
  *                      functions.
@@ -69,7 +84,8 @@ enum result_t {
         RES_RETURN = 2,
         RES_YIELD = 3,
         RES_ERROR = -1,
-        RES_EPERMIT = -2,
+        RES_ERROR_NORAISE = -2,
+        RES_EPERMIT = -3,
 };
 
 /**

@@ -694,20 +694,12 @@ var_setattr(Frame *frame, Object *obj, Object *key, Object *value)
         if (isvar_instance(obj)) {
                 enum result_t status;
                 status = instance_setattr(frame, obj, key, value);
-                if (status == RES_ERROR || status == RES_OK) {
-                        /*
-                         * FIXME: Removing the !err_occured() below is
-                         * part of #88 being resolved.
-                         */
-                        if (status == RES_ERROR && !err_occurred())
-                                goto set_err;
+                if (status == RES_ERROR || status == RES_OK)
                         return status;
-                }
                 bug_on (status != RES_EPERMIT);
                 /* fall through */
         }
 
-set_err:
         /* GitHub issue #26: All properties are read-only now */
         err_attribute(value ? "set" : "delete", key, obj);
         return RES_ERROR;

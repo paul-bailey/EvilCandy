@@ -186,6 +186,8 @@ enum {
         DICT_ERR_KEY = -1,
         /* Error returned from called function. We propagate these up. */
         DICT_ERR_OTHER = -2,
+        /* (used by dict_insert) Error due to disagreement with flags arg */
+        DICT_ERR_FLAG = -3,
 };
 
 /* Returns pos. index number if match, or a DICT_ERR_xxx if not */
@@ -416,7 +418,8 @@ enum {
         DF_EXCL = 2,
 };
 
-static enum result_t
+/* return DICT_ERR_XXX or 0 */
+static int
 dict_insert(Object *dict, Object *key,
             Object *attr, unsigned int flags)
 {
@@ -434,7 +437,7 @@ dict_insert(Object *dict, Object *key,
         if (i < 0) {
                 if (i == DICT_ERR_KEY)
                         err_hashable(key, NULL);
-                return RES_ERROR;
+                return i;
         }
 
         /* @child is either the former entry replaced by @attr or NULL */
@@ -443,7 +446,7 @@ dict_insert(Object *dict, Object *key,
                 if (d->d_keys[i] != NULL) {
                         /* replace old, don't grow table */
                         if (!!(flags & DF_EXCL))
-                                return RES_ERROR;
+                                return DICT_ERR_FLAG;
 
                         VAR_INCR_REF(attr);
                         VAR_INCR_REF(key);
@@ -454,7 +457,7 @@ dict_insert(Object *dict, Object *key,
                 } else {
                         /* put */
                         if (!!(flags & DF_SWAP))
-                                return RES_ERROR;
+                                return DICT_ERR_FLAG;
 
                         VAR_INCR_REF(key);
                         VAR_INCR_REF(attr);
@@ -466,7 +469,7 @@ dict_insert(Object *dict, Object *key,
         } else {
                 /* remove */
                 if (d->d_keys[i] == NULL)
-                        return RES_ERROR;
+                        return DICT_ERR_FLAG;
 
                 VAR_DECR_REF(d->d_vals[i]);
                 VAR_DECR_REF(d->d_keys[i]);
@@ -480,7 +483,7 @@ dict_insert(Object *dict, Object *key,
          * XXX: If !attr and !b, trying to remove something that doesn't
          * exist.  Throw error and print msg?
          */
-        return RES_OK;
+        return 0;
 }
 
 static enum result_t
@@ -694,8 +697,13 @@ do_dict_delitem(Frame *fr)
             == RES_ERROR) {
                 return ErrorVar;
         }
-        if (dict_setitem(self, name, NULL) != RES_OK)
+        if (dict_setitem(self, name, NULL) == RES_ERROR)
                 return ErrorVar;
+        /*
+         * ...else, RES_OK and RES_ERROR_NORAISE.  The latter means we have
+         * attempted to delete a non-existant entry, which we will treat as
+         * permitted.
+         */
         return NULL;
 }
 
@@ -870,6 +878,18 @@ err_free_dict:
         return ErrorVar;
 }
 
+/*
+ * Wrapper needed for the callback
+ */
+static enum result_t
+dict_setitem_cb(Object *dict, Object *key, Object *attr)
+{
+        enum result_t ret = dict_setitem(dict, key, attr);
+        if (ret == RES_ERROR_NORAISE)
+                ret = RES_OK;
+        return ret;
+}
+
 static const struct type_method_t dict_cb_methods[] = {
         {"clear",     do_dict_clear},
         {"copy",      do_dict_copy},
@@ -892,7 +912,7 @@ static const struct operator_methods_t dict_op_methods = {
 
 static const struct map_methods_t dict_map_methods = {
         .getitem = dict_getitem,
-        .setitem = dict_setitem,
+        .setitem = dict_setitem_cb,
         .hasitem = dict_hasitem,
 };
 
@@ -1182,49 +1202,69 @@ dict_getitem_cstr(Object *o, const char *cstr_key)
  *
  * This does not touch the type's built-in-method attributes.
  *
- * Return: RES_OK or RES_ERROR.  RES_ERROR may be due to @key being
- * unhashable (in which an exception will be thrown), or @attr being
- * NULL and @key not existing (in which an exception will not be thrown).
+ * Return: RES_OK, RES_ERROR, or RES_ERROR_NORAISE.  An unhashable key will
+ * result in RES_ERROR.  An attempt to delete a non-existent item will result
+ * in RES_ERROR_NORAISE.
  */
 enum result_t
 dict_setitem(Object *dict, Object *key, Object *attr)
 {
-        return dict_insert(dict, key, attr, 0);
+        int res = dict_insert(dict, key, attr, 0);
+        /*
+         * DICT_ERR_FLAG in this case means we are attempting to remove a
+         * non-existent member.
+         *
+         * TODO: Treat call as "remove if it exists" and return RES_OK instead?
+         * Review all calling code and decide on a policy.
+         */
+        if (res == DICT_ERR_FLAG)
+                return RES_ERROR_NORAISE;
+        else if (res)
+                return RES_ERROR;
+        return RES_OK;
 }
 
 /*
- * like dict_setitem, but return RES_ERROR if @key already exists.
+ * like dict_setitem, but fail if @key already exists.
  * Used by the VM global dict to prevent duplicate declarations, and
  * also when building keyword dictionaries for function calls.
  *
  * @attr may not be NULL this time.
  *
- * An exception will be thrown if @key is unhashable.  If the return
- * is RES_ERROR and no exception is thrown, then the error was due to
- * @key already existing.
+ * Return: RES_OK, RES_ERROR, or RES_ERROR_NORAISE.  An unhashable key will
+ * result in RES_ERROR.  An attempt to replace an item which already exists
+ * will result in RES_ERROR_NORAISE.
  */
 enum result_t
-dict_setitem_exclusive(Object *dict,
-                         Object *key, Object *attr)
+dict_setitem_exclusive(Object *dict, Object *key, Object *attr)
 {
-        return dict_insert(dict, key, attr, DF_EXCL);
+        int res = dict_insert(dict, key, attr, DF_EXCL);
+        if (res == DICT_ERR_FLAG)
+                return RES_ERROR_NORAISE;
+        else if (res)
+                return RES_ERROR;
+        return RES_OK;
 }
 
 /*
- * like dict_setitem, but return RES_ERROR if @key does not exist.
+ * like dict_setitem, but fail if @key does not exist.
  * Used by the VM global dict to change global variable values.
  *
  * @attr may not be NULL.
  *
- * An exception will be thrown if @key is unhashable.  If the return
- * is RES_ERROR and no exception is thrown, then the error was due to
- * @key not existing yet.
+ * Return: RES_OK, RES_ERROR, or RES_ERROR_NORAISE.  An unhashable key will
+ * result in RES_ERROR.  An attempt to replace an item which does not yet exist
+ * will result in RES_ERROR_NORAISE.
  */
 enum result_t
-dict_setitem_replace(Object *dict,
-                       Object *key, Object *attr)
+dict_setitem_replace(Object *dict, Object *key, Object *attr)
 {
-        return dict_insert(dict, key, attr, DF_SWAP);
+        int res = dict_insert(dict, key, attr, DF_SWAP);
+        if (res == DICT_ERR_FLAG)
+                return RES_ERROR_NORAISE;
+        else if (res)
+                return RES_ERROR;
+        return RES_OK;
 }
 
 /*

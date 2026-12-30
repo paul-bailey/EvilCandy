@@ -117,8 +117,11 @@ symbol_put(Frame *fr, Object *name, Object *v, Object *dict)
         if (!dict)
                 goto err;
         ret = dict_setitem_replace(dict, name, v);
-        if (ret != RES_OK && !err_occurred())
-                goto err;
+        if (ret != RES_OK) {
+                if (ret == RES_ERROR_NORAISE)
+                        goto err;
+                ret = RES_ERROR;
+        }
 
         return ret;
 
@@ -652,8 +655,12 @@ new_global_or_name(Frame *fr, instruction_t ii, Object *dict)
         Object *name = RODATA(fr, ii);
         bug_on(!isvar_string(name));
         res = dict_setitem_exclusive(dict, name, NullVar);
-        if (res != RES_OK)
-                err_setstr(NameError, "Symbol %N already exists", name);
+        if (res != RES_OK) {
+                if (!err_occurred())
+                //if (res == RES_ERROR_NORAISE)
+                        err_setstr(NameError, "Symbol %N already exists", name);
+                res = RES_ERROR;
+        }
         return res;
 }
 
@@ -1023,11 +1030,10 @@ do_defdict_k(Frame *fr, instruction_t ii)
         for (i = 0; i < n; i++) {
                 Object *k = keys[i];
                 Object *v = vals[i];
-                if (dict_setitem_exclusive(d, k, v) != RES_OK) {
-                        if (!err_occurred()) {
-                                err_setstr(KeyError,
-                                           "duplicate keyword %N", k);
-                        }
+                res = dict_setitem_exclusive(d, k, v);
+                if (res != RES_OK) {
+                        if (res == RES_ERROR_NORAISE)
+                                err_setstr(KeyError, "duplicate keyword %N", k);
                         while (i < n) {
                                 VAR_DECR_REF(vals[i]);
                                 i++;

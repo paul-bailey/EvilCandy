@@ -582,13 +582,9 @@ var_hasitem(Object *container, Object *item, bool *result)
         if (sqm && sqm->hasitem)
                 return sqm->hasitem(container, item, result);
 
-        if (mpm && mpm->hasitem) {
-                if (!isvar_string(item)) {
-                        *result = false;
-                        return RES_OK;
-                }
+        if (mpm && mpm->hasitem)
                 return mpm->hasitem(container, item, result);
-        }
+
         *result = false;
         return RES_OK;
 }

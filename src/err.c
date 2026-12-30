@@ -441,7 +441,8 @@ err_print(FILE *fp, Object *exc)
 
         message_key = stringvar_new("message");
         message = instance_getattr(NULL, exc, message_key);
-        if (!message || !isvar_string(message))
+        /* FIXME: message == ErrorVar needs more thinking than this. */
+        if (!message || !isvar_string(message) || message == ErrorVar)
                 msg = "malformed exception";
         else
                 msg = string_cstring(message);
@@ -470,11 +471,12 @@ err_print_last(FILE *fp)
         err_print(fp, exc);
         call_trace = var_getattr_or_null(NULL, exc,
                                          STRCONST_ID(call_trace));
-        if (call_trace) {
+        if (call_trace && call_trace != ErrorVar) {
                 debug_print_trace(call_trace, fp, true);
                 debug_clear_error();
                 VAR_DECR_REF(call_trace);
         }
+        /* FIXME: Need to handle call_trace==ErrorVar */
         VAR_DECR_REF(exc);
 }
 

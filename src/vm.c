@@ -1197,7 +1197,9 @@ can_super:
         }
 
         attr = instance_super_getattr(this, key);
-        if (!attr) {
+        if (attr == ErrorVar) {
+                goto done;
+        } else if (!attr) {
                 err_setstr(KeyError,
                            "no super or super has no instance of %N",
                            key);

@@ -37,24 +37,6 @@ struct instance_t {
 #define V2TP(obj_)        ((struct type_t *)(obj_))
 #define V2INST(obj_)      ((struct instance_t *)(obj_))
 
-/*
- *              Urgent!!  See #78
- *
- * FIXME:  This local wrapper is a temporary hack to fix set.c as per #78.
- * But that means class.c now needs to be set up as well, since calling code
- * is several layers deep into not propagating errors upstream.
- */
-static bool
-set_hasitem_(Object *set, Object *item)
-{
-        bool ret;
-        if (set_hasitem(set, item, &ret) == RES_ERROR) {
-                err_clear();
-                ret = false;
-        }
-        return ret;
-}
-
 static Object *
 maybe_bind_function(Object *instance, Object *maybe_function)
 {
@@ -67,41 +49,72 @@ maybe_bind_function(Object *instance, Object *maybe_function)
         return maybe_function;
 }
 
-static bool
-item_access_permitted(Frame *fr, struct type_t *class, Object *key)
+static enum result_t
+item_access_permitted(Frame *fr, struct type_t *class, Object *key, bool *result)
 {
+        bool has;
         if (!class->priv)
-                return true;
-        if (set_hasitem_(class->priv, key)) {
+                goto true_result;
+
+        if (set_hasitem(class->priv, key, &has) == RES_ERROR)
+                return RES_ERROR;
+
+        if (has) {
                 Object *inst;
                 if (!fr)
-                        return false;
+                        goto false_result;
                 inst = vm_get_this(fr);
                 if (!inst || !isvar_instance(inst)) /*< XXX bug? */
-                        return false;
-                return inst->v_type == class;
+                        goto false_result;
+                *result = inst->v_type == class;
+                return RES_OK;
         }
-        return true;
+
+true_result:
+        *result = true;
+        return RES_OK;
+
+false_result:
+        *result = false;
+        return RES_OK;
 }
 
 /* XXX: Near-total DRY violation with above */
-static bool
-item_write_access_permitted(Frame *fr, struct type_t *class, Object *key)
+static enum result_t
+item_write_access_permitted(Frame *fr, struct type_t *class,
+                            Object *key, bool *result)
 {
+        bool has;
         if (!class->all_priv)
-                return true;
-        if (set_hasitem_(class->all_priv, key)) {
+                goto true_result;
+
+        if (set_hasitem(class->all_priv, key, &has) == RES_ERROR)
+                return RES_ERROR;
+
+        if (has) {
                 Object *inst;
 
-                if (!fr || !class->priv || !set_hasitem_(class->priv, key))
-                        return false;
+                if (!fr || !class->priv)
+                        goto false_result;
+                if (set_hasitem(class->priv, key, &has) == RES_ERROR)
+                        return RES_ERROR;
+                if (!has)
+                        goto false_result;
 
                 inst = vm_get_this(fr);
                 if (!inst || !isvar_instance(inst))
-                        return false;
-                return inst->v_type == class;
+                        goto false_result;
+                *result = inst->v_type == class;
+                return RES_OK;
         }
-        return true;
+
+true_result:
+        *result = true;
+        return RES_OK;
+
+false_result:
+        *result = false;
+        return RES_OK;
 }
 
 /* get item out of just this class's methods dict */
@@ -109,11 +122,14 @@ static Object *
 type_getitem_shallow(Frame *fr, Object *type, Object *key)
 {
         struct type_t *tp;
+        bool allowed;
 
         tp = V2TP(type);
         if (!tp->methods)
                 return NULL;
-        if (!item_access_permitted(fr, tp, key))
+        if (item_access_permitted(fr, tp, key, &allowed) == RES_ERROR)
+                return ErrorVar;
+        if (!allowed)
                 return NULL;
         return dict_getitem(tp->methods, key);
 }
@@ -179,18 +195,26 @@ instance_str(Object *instance)
                                      name, instance);
 }
 
-static bool
-mro_candidate_appears_in_tail(Object *candidate, Object *sequences)
+static enum result_t
+mro_candidate_appears_in_tail(Object *candidate,
+                              Object *sequences, bool *result)
 {
         size_t i, n;
         n = seqvar_size(sequences);
         for (i = 0; i < n; i++) {
                 Object *mro = array_borrowitem(sequences, i);
                 bug_on(!isvar_array(mro));
-                if (array_indexof_from(mro, candidate, 1) >= 1)
-                        return true;
+                /*
+                 * TODO: for #78 to close, we'll need this to differentiate
+                 * between "not in array" and "error occurred"
+                 */
+                if (array_indexof_from(mro, candidate, 1) >= 1) {
+                        *result = true;
+                        return RES_OK;
+                }
         }
-        return false;
+        *result = false;
+        return RES_OK;
 }
 
 static void
@@ -228,6 +252,7 @@ mro_merge(Object *sequences)
                 size_t i, n = seqvar_size(sequences);
                 for (i = 0; i < n; i++) {
                         Object *candidate, *seq;
+                        bool appears;
 
                         seq = array_borrowitem(sequences, i);
                         bug_on(!isvar_array(seq));
@@ -237,8 +262,12 @@ mro_merge(Object *sequences)
                         empty = false;
                         candidate = array_borrowitem(seq, 0);
                         bug_on(!isvar_type(candidate));
-                        if (!mro_candidate_appears_in_tail(candidate,
-                                                           sequences)) {
+                        if (mro_candidate_appears_in_tail(
+                                        candidate, sequences, &appears)
+                            == RES_ERROR) {
+                                goto err_free_ret;
+                        }
+                        if (!appears) {
                                 array_append(ret, candidate);
                                 mro_pop_candidate(candidate, sequences);
                                 break;
@@ -254,11 +283,14 @@ mro_merge(Object *sequences)
                 if (!empty && i == n) {
                         err_setstr(TypeError,
                                    "inconsistent hierarchy (no valid MRO)");
-                        VAR_DECR_REF(ret);
-                        return ErrorVar;
+                        goto err_free_ret;
                 }
         } while (!empty);
         return ret;
+
+err_free_ret:
+        VAR_DECR_REF(ret);
+        return ErrorVar;
 }
 
 static Object *
@@ -413,7 +445,10 @@ static enum result_t
 type_add_to_seen(Object *item, void *data)
 {
         struct init_private_t *ip = (struct init_private_t *)data;
-        if (!set_hasitem_(ip->seen_set, item)) {
+        bool has;
+        if (set_hasitem(ip->seen_set, item, &has) == RES_ERROR)
+                return RES_ERROR;
+        if (!has) {
                 if (set_additem(ip->priv_set, item, NULL) == RES_ERROR)
                         return RES_ERROR;
         }
@@ -603,53 +638,68 @@ type_reset(Object *type)
  * @instance: Instance to get attribute from
  * @key: Key to the attribute
  *
- * Return: attribute if found, or NULL.
- *
- * This does not raise an error if not found.
+ * Return: attribute if found, NULL if not found, ErrorVar if error.
+ * This does not raise an exception if simply not found or permission
+ * not granted.
  */
 Object *
 instance_getattr(Frame *fr, Object *instance, Object *key)
 {
         Object *ret;
         struct instance_t *inst;
+        bool allowed;
 
         inst = V2INST(instance);
         bug_on(!isvar_instance(instance));
         bug_on(!inst->inst_attr);
 
+        /* XXX: Policy decision.  Return NULL or ErrorVar if locked? */
         if (!!(inst->inst_flags & INST_FLAG_GETATTR_LOCK))
                 return NULL;
         inst->inst_flags |= INST_FLAG_GETATTR_LOCK;
 
-        if (!item_access_permitted(fr, instance->v_type, key))
+        if (item_access_permitted(fr, instance->v_type, key, &allowed)
+            == RES_ERROR) {
+                goto err;
+        }
+        if (!allowed)
                 goto notfound;
 
         ret = dict_getitem(inst->inst_attr, key);
-        if (ret && ret != ErrorVar)
-                goto found;
-        /* FIXME: See #78.  Propagate errors */
         if (ret == ErrorVar)
-                err_clear();
+                goto err;
+        else if (ret)
+                goto found;
         ret = type_getitem(fr, (Object *)(instance->v_type), key);
-        if (ret)
+        if (ret == ErrorVar)
+                goto err;
+        else if (ret)
                 goto found;
 
         if (instance->v_type->delegate_name && isvar_instance(instance)) {
                 Object *delegate = dict_getitem(
                                         V2INST(instance)->inst_attr,
                                         instance->v_type->delegate_name);
-                if (delegate) {
+                if (delegate == ErrorVar) {
+                        goto err;
+                } else if (delegate) {
                         ret = NULL;
                         if (delegate != instance)
                                 ret = var_getattr_or_null(fr, delegate, key);
                         VAR_DECR_REF(delegate);
-                        if (ret)
+                        if (ret == ErrorVar)
+                                goto err;
+                        else if (ret)
                                 goto found;
                 }
         }
 notfound:
         inst->inst_flags &= ~INST_FLAG_GETATTR_LOCK;
         return NULL;
+
+err:
+        inst->inst_flags &= ~INST_FLAG_GETATTR_LOCK;
+        return ErrorVar;
 
 found:
         inst->inst_flags &= ~INST_FLAG_GETATTR_LOCK;
@@ -663,16 +713,21 @@ found:
  * @key: Key to the attribute
  * @value: Value to set attribute to.
  *
- * Return: RES_OK if success, RES_ERROR if failure.  This does not raise an
- * exception.
+ * Return: RES_OK if success, RES_ERROR if failure, RES_EPERMIT if permission
+ * denied.  This does not raise an exception in the case of RES_EPERMIT.
  */
 enum result_t
 instance_setattr(Frame *fr, Object *instance, Object *key, Object *value)
 {
         Object *dict;
+        bool allowed;
 
-        if (!item_write_access_permitted(fr, instance->v_type, key))
+        if (item_write_access_permitted(fr, instance->v_type, key, &allowed)
+            == RES_ERROR) {
                 return RES_ERROR;
+        }
+        if (!allowed)
+                return RES_EPERMIT;
 
         dict = V2INST(instance)->inst_attr;
         return dict_setitem(dict, key, value);
@@ -718,9 +773,9 @@ instance_call(Object *instance, Object *method_name,
  * @instance: Instance to get the super from
  * @attribute_name: Name of the attribute
  *
- * Return: super's attribute or NULL if either no super or super does not
- *         contain attribute.  No exception will be thrown if super not
- *         found.
+ * Return: super's attribute, ErrorVar if error, NULL if either no super
+ *         or super does not contain attribute.  No exception will be
+ *         thrown if return value is NULL.
  */
 Object *
 instance_super_getattr(Object *instance, Object *attribute_name)
@@ -738,7 +793,9 @@ instance_super_getattr(Object *instance, Object *attribute_name)
         for (i = 0; i < n; i++) {
                 Object *super = tuple_borrowitem_(bases, i);
                 Object *attr = type_getitem(NULL, super, attribute_name);
-                if (attr)
+                if (attr == ErrorVar)
+                        return ErrorVar;
+                else if (attr)
                         return maybe_bind_function(instance, attr);
         }
 
@@ -823,7 +880,8 @@ instance_dir(Object *instance)
         class = instance->v_type;
 
         set = setvar_new(inst->inst_attr);
-        set_extend(set, class->methods);
+        if (set_extend(set, class->methods) == RES_ERROR)
+                goto err_free_set;
 
         if (class->bases) {
                 size_t i, n;
@@ -832,15 +890,23 @@ instance_dir(Object *instance)
                 n = seqvar_size(class->bases);
                 for (i = 0; i < n; i++) {
                         base = tuple_borrowitem_(class->bases, i);
-                        set_extend(set, V2TP(base)->methods);
+                        if (set_extend(set, V2TP(base)->methods) == RES_ERROR)
+                                goto err_free_set;
                 }
         }
         ret = arrayvar_new(0);
-        array_extend(ret, set);
+        if (array_extend(ret, set) == RES_ERROR)
+                goto err_free_ret;
         var_sort(ret);
 
         VAR_DECR_REF(set);
         return ret;
+
+err_free_ret:
+        VAR_DECR_REF(ret);
+err_free_set:
+        VAR_DECR_REF(set);
+        return ErrorVar;
 }
 
 /**
@@ -849,18 +915,19 @@ instance_dir(Object *instance)
  * @obj: Owner to get an attribute from
  * @key: Key to the attribute
  *
- * Return: NULL if not found.  Otherwise return the attribute.  If it is
- *         a function and @tp is configured to bind its methods, then
- *         a MethodType wrapper will be returned instead of the function.
+ * Return: NULL if not found, ErrorVar if there was an error.  Otherwise
+ *         return the attribute.  If it is a function and @tp is configured
+ *         to bind its methods, then a MethodType wrapper will be returned
+ *         instead of the function.
  *
- * This function will not raise an exception if @key is not found.
+ * This function will not raise an exception if @key is not found,
  */
 Object *
 type_get_builtin_attr(struct type_t *tp, Object *obj, Object *key)
 {
         Object *ret = dict_getitem(tp->methods, key);
-        if (!ret)
-                return NULL;
+        if (!ret || ret == ErrorVar)
+                return ret;
 
         if (isvar_property(ret)) {
                 Object *tmp = ret;

@@ -57,6 +57,11 @@ enum {
  *                      Don't judge, you KNOW you do it too.
  *                      Anyway, it's "later" now, and I can't be bothered
  *                      to track down all those -1s.
+ *
+ * Some rarely used ones...
+ *
+ * @RES_EPERMIT:        Permission denied. Used only for a small set of
+ *                      functions.
  */
 enum result_t {
         RES_OK = 0,
@@ -64,6 +69,7 @@ enum result_t {
         RES_RETURN = 2,
         RES_YIELD = 3,
         RES_ERROR = -1,
+        RES_EPERMIT = -2,
 };
 
 /**

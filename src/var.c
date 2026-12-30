@@ -535,6 +535,7 @@ var_getattr(Frame *frame, Object *obj, Object *key)
 /**
  * var_getattr_or_null - like var_getattr, but if @key is not found,
  *                       return NULL and do not raise an exception.
+ *                       This may raise other exceptions if errors occur.
  */
 Object *
 var_getattr_or_null(Frame *frame, Object *obj, Object *key)
@@ -691,10 +692,22 @@ enum result_t
 var_setattr(Frame *frame, Object *obj, Object *key, Object *value)
 {
         if (isvar_instance(obj)) {
-                if (instance_setattr(frame, obj, key, value) == RES_OK)
-                        return RES_OK;
+                enum result_t status;
+                status = instance_setattr(frame, obj, key, value);
+                if (status == RES_ERROR || status == RES_OK) {
+                        /*
+                         * FIXME: Removing the !err_occured() below is
+                         * part of #88 being resolved.
+                         */
+                        if (status == RES_ERROR && !err_occurred())
+                                goto set_err;
+                        return status;
+                }
+                bug_on (status != RES_EPERMIT);
+                /* fall through */
         }
 
+set_err:
         /* GitHub issue #26: All properties are read-only now */
         err_attribute(value ? "set" : "delete", key, obj);
         return RES_ERROR;
@@ -918,11 +931,11 @@ var_str(Object *v)
 {
         if (v->v_type->str) {
                 Object *ret = v->v_type->str(v);
-                if (ret && !isvar_string(ret)) {
-                        VAR_DECR_REF(ret);
+                if (ret == ErrorVar) {
                         err_clear();
                         ret = NULL;
-                } else if (ret == ErrorVar) {
+                } else if (ret && !isvar_string(ret)) {
+                        VAR_DECR_REF(ret);
                         err_clear();
                         ret = NULL;
                 }

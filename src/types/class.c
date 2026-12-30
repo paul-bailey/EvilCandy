@@ -721,7 +721,6 @@ instance_setattr(Frame *fr, Object *instance, Object *key, Object *value)
 {
         Object *dict;
         bool allowed;
-        enum result_t res;
 
         if (item_write_access_permitted(fr, instance->v_type, key, &allowed)
             == RES_ERROR) {
@@ -731,14 +730,7 @@ instance_setattr(Frame *fr, Object *instance, Object *key, Object *value)
                 return RES_EPERMIT;
 
         dict = V2INST(instance)->inst_attr;
-        res = dict_setitem(dict, key, value);
-        /*
-         * XXX: Attempting to delete a non-existant attribute?
-         * Should we treat as error?
-         */
-        if (res == RES_ERROR_NORAISE)
-                res = RES_OK;
-        return res;
+        return dict_setitem(dict, key, value);
 }
 
 /**

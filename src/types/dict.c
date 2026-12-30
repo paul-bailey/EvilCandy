@@ -699,11 +699,6 @@ do_dict_delitem(Frame *fr)
         }
         if (dict_setitem(self, name, NULL) == RES_ERROR)
                 return ErrorVar;
-        /*
-         * ...else, RES_OK and RES_ERROR_NORAISE.  The latter means we have
-         * attempted to delete a non-existant entry, which we will treat as
-         * permitted.
-         */
         return NULL;
 }
 
@@ -878,18 +873,6 @@ err_free_dict:
         return ErrorVar;
 }
 
-/*
- * Wrapper needed for the callback
- */
-static enum result_t
-dict_setitem_cb(Object *dict, Object *key, Object *attr)
-{
-        enum result_t ret = dict_setitem(dict, key, attr);
-        if (ret == RES_ERROR_NORAISE)
-                ret = RES_OK;
-        return ret;
-}
-
 static const struct type_method_t dict_cb_methods[] = {
         {"clear",     do_dict_clear},
         {"copy",      do_dict_copy},
@@ -912,7 +895,7 @@ static const struct operator_methods_t dict_op_methods = {
 
 static const struct map_methods_t dict_map_methods = {
         .getitem = dict_getitem,
-        .setitem = dict_setitem_cb,
+        .setitem = dict_setitem,
         .hasitem = dict_hasitem,
 };
 
@@ -1202,9 +1185,9 @@ dict_getitem_cstr(Object *o, const char *cstr_key)
  *
  * This does not touch the type's built-in-method attributes.
  *
- * Return: RES_OK, RES_ERROR, or RES_ERROR_NORAISE.  An unhashable key will
- * result in RES_ERROR.  An attempt to delete a non-existent item will result
- * in RES_ERROR_NORAISE.
+ * Return: RES_OK on success, RES_ERROR with an exception raised on failure.
+ * An unhashable key will result in RES_ERROR.  Deleting a non-existant item
+ * succeeds and returns RES_OK.
  */
 enum result_t
 dict_setitem(Object *dict, Object *key, Object *attr)
@@ -1212,13 +1195,10 @@ dict_setitem(Object *dict, Object *key, Object *attr)
         int res = dict_insert(dict, key, attr, 0);
         /*
          * DICT_ERR_FLAG in this case means we are attempting to remove a
-         * non-existent member.
-         *
-         * TODO: Treat call as "remove if it exists" and return RES_OK instead?
-         * Review all calling code and decide on a policy.
+         * non-existent member.  Treat this as a successful no-op.
          */
         if (res == DICT_ERR_FLAG)
-                return RES_ERROR_NORAISE;
+                return RES_OK;
         else if (res)
                 return RES_ERROR;
         return RES_OK;

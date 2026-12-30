@@ -96,7 +96,7 @@ test_dict_collisions(struct tap_t *tap)
         DICT_CHECK(lookup_is(dict, keys[3], keys[3]));
         DICT_CHECK(lookup_is(dict, keys[0], NULL));
         DICT_CHECK(order_is(dict, expected, NKEYS - 2));
-        DICT_CHECK(dict_setitem(dict, keys[0], NULL) == RES_ERROR_NORAISE);
+        DICT_CHECK(dict_setitem(dict, keys[0], NULL) == RES_OK);
         DICT_CHECK(!err_occurred());
 
         DICT_CHECK(dict_setitem(dict, keys[2], keys[2]) == RES_OK);
@@ -242,7 +242,7 @@ test_dict_ownership(struct tap_t *tap)
         DICT_CHECK(seqvar_size(dict) == 0);
         DICT_CHECK(order_is(dict, expected, 0));
         DICT_CHECK(lookup_is(dict, key, NULL));
-        DICT_CHECK(dict_setitem(dict, key, NULL) == RES_ERROR_NORAISE);
+        DICT_CHECK(dict_setitem(dict, key, NULL) == RES_OK);
         DICT_CHECK(!err_occurred());
 
         /* Leave an entry for destruction to release. */

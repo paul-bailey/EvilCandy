@@ -2,9 +2,10 @@
 #define EVC_INTERNAL_INSTRUCTION_NAME_H
 
 #include <evilcandy/typedefs.h>
+#include <evilcandy/enums.h>
 
 /* instruction_name.c */
 extern const char *instruction_name(int opcode);
-extern int instruction_from_key(Object *key);
+extern enum result_t instruction_from_key(Object *key, int *instr);
 
 #endif /* EVC_INTERNAL_INSTRUCTION_NAME_H */

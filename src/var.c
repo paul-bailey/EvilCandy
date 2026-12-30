@@ -544,34 +544,24 @@ var_getattr_or_null(Frame *frame, Object *obj, Object *key)
         return type_get_builtin_attr(obj->v_type, obj, key);
 }
 
-bool
-var_hasattr(Frame *frame, Object *obj, Object *key)
+enum result_t
+var_hasattr(Frame *frame, Object *obj, Object *key, bool *result)
 {
-        bool has;
         if (isvar_instance(obj)) {
                 Object *value = instance_getattr(frame, obj, key);
-                if (value == ErrorVar) {
-                        /* FIXME: See #78.  Need to propagate this upstream */
-                        err_clear();
-                        return false;
-                }
+                if (value == ErrorVar)
+                        return RES_ERROR;
                 if (value) {
                         VAR_DECR_REF(value);
-                        return true;
+                        *result = true;
+                        return RES_OK;
                 }
-                return false;
+                *result = false;
+                return RES_OK;;
 
         }
 
-        /*
-         * FIXME: change var_hasattr and its callers to propagate
-         * this error upstream.
-         */
-        if (var_hasitem(obj->v_type->methods, key, &has) == RES_ERROR) {
-                err_clear();
-                has = false;
-        }
-        return has;
+        return var_hasitem(obj->v_type->methods, key, result);
 }
 
 /**

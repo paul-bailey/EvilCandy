@@ -47,12 +47,16 @@ instruction_name(int opcode)
         return INSTR_NAMES[opcode];
 }
 
-/*
- * Return INSTR_xxx enum or -1 if @key does not match
- * or there was an error.
+/**
+ * instruction_from_key - Get an instruction number from its name
+ * @key: instruction name
+ * @instr: Where to store the result, which will be an INSTR_xxx enum
+ *      or -1 if @key was not found
+ *
+ * Return: RES_OK or RES_ERROR.  If RES_ERROR, @instr will be unreliable.
  */
-int
-instruction_from_key(Object *key)
+enum result_t
+instruction_from_key(Object *key, int *instr)
 {
         Object *v, *dict;
         int ival;
@@ -60,15 +64,16 @@ instruction_from_key(Object *key)
         dict = assert_dict_init();
         v = dict_getitem(dict, key);
         if (v == NULL || v == ErrorVar) {
-                /* FIXME: See #78.  Need to propagate this */
                 if (v == ErrorVar)
-                        err_clear();
-                return -1;
+                        return RES_ERROR;
+                *instr = -1;
+                return RES_OK;
         }
         bug_on(!isvar_int(v));
         ival = intvar_toi(v);
         VAR_DECR_REF(v);
         bug_on(err_occurred() || ival < 0 || ival >= N_INSTR);
-        return ival;
+        *instr = ival;
+        return RES_OK;
 }
 

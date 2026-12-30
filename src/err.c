@@ -126,13 +126,13 @@ fail(const char *msg, ...)
         _Exit(EXIT_FAILURE);
 }
 
-bool
-exception_has_trace(void)
+enum result_t
+exception_has_trace(bool *result)
 {
         struct gbl_err_subsys_t *err = gbl_get_err_subsys();
         Object *exc = err->exception_last;
         bug_on(!exc);
-        return var_hasattr(NULL, exc, STRCONST_ID(call_trace));
+        return var_hasattr(NULL, exc, STRCONST_ID(call_trace), result);
 }
 
 void

@@ -120,7 +120,7 @@ extern enum result_t var_setattr(Frame *frame, Object *obj,
                                  Object *key, Object *value);
 extern Object *var_getattr(Frame *frame, Object *obj, Object *key);
 extern Object *var_getattr_or_null(Frame *frame, Object *obj, Object *key);
-extern bool var_hasattr(Frame *frame, Object *obj, Object *key);
+extern enum result_t var_hasattr(Frame *frame, Object *obj, Object *key, bool *result);
 static inline enum result_t var_delattr(Frame *frame, Object *obj, Object *key)
         { return var_setattr(frame, obj, key, NULL); }
 

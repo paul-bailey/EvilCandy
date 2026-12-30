@@ -1791,7 +1791,12 @@ out:
                 call_trace = debug_mark_error(
                                 fr, fr->ppii - fr->ex->instr - 1);
                 if (call_trace) {
-                        if (!exception_has_trace())
+                        bool hastrace;
+                        if (exception_has_trace(&hastrace) == RES_ERROR) {
+                                /* FIXME: crap, we have exception-ception! */
+                                hastrace = false;
+                        }
+                        if (!hastrace)
                                 exception_add_trace(call_trace);
                         /* XXX bug if error already stored? */
                         VAR_DECR_REF(call_trace);
@@ -1921,9 +1926,12 @@ vm_add_global(Object *name, Object *var)
 /**
  * vm_symbol_exists - Check if a global variable exists
  * @key: Name of the global variable.
+ * @result: Where to store the true/false result
+ *
+ * Return: RES_OK or RES_ERROR.  @result is unreliable if RES_ERROR.
  */
-bool
-vm_symbol_exists(Object *key)
+enum result_t
+vm_symbol_exists(Object *key, bool *result)
 {
         /*
          * XXX Give dict_getitem extern linkage so I don't have to
@@ -1931,14 +1939,12 @@ vm_symbol_exists(Object *key)
          */
         Object *val;
         val = dict_getitem(vm.globals, key);
-        if (val == ErrorVar) {
-                /* FIXME: See #78.  Propagate this upstream */
-                err_clear();
-                return false;
-        }
+        if (val == ErrorVar)
+                return RES_ERROR;
         if (val)
                 VAR_DECR_REF(val);
-        return val != NULL;
+        *result = (val != NULL);
+        return RES_OK;
 }
 
 /**

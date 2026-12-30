@@ -290,7 +290,8 @@ do_exists(Frame *fr)
                 err_setstr(TypeError, "Expected: string");
                 return ErrorVar;
         }
-        exists = vm_symbol_exists(key);
+        if (vm_symbol_exists(key, &exists) == RES_ERROR)
+                return ErrorVar;
         return intvar_new((int)exists);
 }
 

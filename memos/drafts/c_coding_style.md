@@ -9,6 +9,9 @@
 
 ## Abstract
 
+This is a description of the desired (and for the most part, followed) C
+programming style for EvilCandy.
+
 ## General Principles
 
 If you have read [Linux's C style guide](https://docs.kernel.org/process/coding-style.html),
@@ -19,14 +22,13 @@ naming conventions.  But there are some fundamental differences in my style.
 Evilcandy's C code favors direct control flow, small helper functions, and
 explicit ownership handling.  It prioritizes strict, verifiable guarantees
 about program state and data rather than hiding complexity behind heavy layers
-of interfaces or generic frameworks.  By "reasonable" I mean to use common
-sense about abstracting your code.
+of interfaces or generic frameworks.
 
 Do not try to outsmart the compiler.  Do not use cute tricks like Duff's
 device.  Do not try to take advantage of undocumented hardware quirks,
 oscillator arbitrage, legal loopholes, glitches in the Matrix, time echoes,
 existential paradoxes, Schrödinger's cat, or the Mandela effect.
-In other words, keep a copy of Kernighan and Plauger [^1] handy lest your
+In other words, keep a copy of Kernighan and Plauger [^1] handy, lest your
 hubris gets the better of you too.
 
 Not all existing code follows these guidelines perfectly, but do not use that
@@ -69,7 +71,7 @@ than linked—at best a necessary evil—should take one of the following name
 conventions:
 
 - `xxx_gen.h` — header-like definitions and functions declared `static inline`
-- `xxx_gen.c.h` — executable and linkable C code
+- `xxx_gen.c.h` — executable C code
 
 Headers use include guards, not `#pragma once`.  Since some headers in
 different directories may have the same name, include guards should reflect
@@ -94,8 +96,8 @@ extern enum result_t array_append(Object *array, Object *child);
 Except where common sense says otherwise, try to follow the rule of thumb
 that each C module should have its corresponding header.
 
-One exception to this are small test programs whose sources are
-`tests/c/program_name/*.c`.  They likely can get away with a single header
+Small test programs whose sources are `tests/c/program_name/*.c` are an
+exception to this.  They likely can get away with a single header
 for the whole program, which is best situated as `inc/tests/program_name.h`.
 In this case, group forward declarations of functions in the same C file
 together and add a small comment above the functions naming which C file
@@ -126,7 +128,7 @@ Lines should be kept to within 80 columns.  (Some code in EvilCandy appears to
 limit to 73 columns, but apparently we don't use IBM punched cards anymore.)
 Wrap long lines as necessary to follow this rule.  Wrap long string literals as
 well, but only at places where they make visual sense (such as after each `\n`); do
-not do wrap them if they only modestly violate the 80-character rule or if they
+not wrap them if they only modestly violate the 80-character rule or if they
 are string-literal arguments to `err_setstr()`.
 
 Avoid using more than two adjacent blank lines.  As a visual separator, just
@@ -208,8 +210,8 @@ Look at any file in the cpython source tree or any file written for Windows
 before 1995 and do the exact opposite.  For naming variables, Linux is again
 the best model.
 
-Use lower_snake_case for functions and variables.  Use all caps for enums
-and constants, with underscores for clarity.
+Use lower_snake_case for functions and variables.  Use all caps for
+enumeration constants and other constants, with underscores for clarity.
 
 ```c
 static Object *vmframe_get_or_alloc(void);
@@ -226,12 +228,12 @@ enum {
 Keep function-scope variable names short.  If calling it `instance` instead
 of `ins` is clearer, do so.  But don't get cute and abstract; in a for loop,
 its name is `i`, not `iterator` (especially since "iterator" is a special thing
-in EvilCandy!).  Calling return value `ret` is conventional enough, but be careful
-when you end up with `res` (check a called function return) and `ret` (return
-value of this function) in the same function.  Calling a C-string `s` is fine;
-enough people do that; but note that existing convention in EvilCandy holds that
-`s` is an incrementing pointer while `buf` or `line` is typically the start of
-the pointer.
+in EvilCandy!).  Calling return value `ret` is conventional enough, but beware
+of confusing scenarios such as when a variable `res` checks a function return
+and (in the same function) another variable `ret` holds a return value.
+Calling a C-string `s` is fine; enough people do that; but note that existing
+convention in EvilCandy holds that `s` is an incrementing pointer while `buf`
+or `line` is typically the start of the pointer.
 
 Do not embed the type in the variable name.
 
@@ -246,21 +248,21 @@ Do not embed the type in the variable name.
    type proper is too cumbersome.  This is rare.
 
 EvilCandy also typedefs opaque objects, but *do not do this.*  I don't want a
-bunch of opaque object types in the code, so adding another one should be
-treated like a big deal...an EVCMEM should justify it.  Use struct handles
-instead of opaque objects and embrace the verbosity.
+surfeit of opaque objects obfuscating the code.  Adding another one should be
+treated like a big deal...an EVCMEM should justify it.  Use explicit,
+non-typedef'd structs instead of opaque objects, and embrace the verbosity.
 
 Other than case 2 above, **NEVER TYPEDEF A POINTER**.
 
 If a variable is declared an **enumeration** type, e.g. `enum result_t`, it
 should only ever store an enumerated value.  Do not follow the example of some
 older bad code and embed information (such as a positive calculated integer
-value) into the same variable that may also return `RES_ERROR`.
+value) into the same variable that could also hold `RES_ERROR`.
 
 Do not think it fussy or excessively verbose to declare a variable as
 `enum typename_t` instead of just `int`.  It's free documentation.
 
-The **naming convention** for types are as follows:
+The **naming conventions** for types are as follows:
 
 - `thing_t` for the first kind of acceptable typedef
 - `thingfunc_t` for the second kind of acceptable typedef
@@ -299,7 +301,9 @@ Declare locals at the top of the scope where they are needed.  If a variable
 is not needed except inside the body of an `if` statement, declare it there
 rather than at the top of the function.  Exception: if a function gets so
 complicated that you may accidentally redeclare a variable in a different scope
-of the same function; this is legal but error-prone as all hell.
+of the same function; this is legal but error-prone as all hell.  In that case,
+either place the variable at the top of the function or rethink why you wrote
+such a damn overcomplicated function to begin with.
 
 Use `sizeof(*ptr)` when allocating an object through a pointer.
 
@@ -311,7 +315,7 @@ new_array = ecalloc(nr_elem * sizeof(*new_array));
 
 Keep functions focused.  Use file-local helpers to keep them manageable.
 Always declare these helpers `static` if they are not needed outside the file.
-Do not declare static helpers `inline` unless they are only a line or two;
+Do not declare a static helper `inline` unless it is only a line or two;
 otherwise let the compiler decide whether or not to inline it.
 
 ## Comments and Documentation
@@ -412,8 +416,21 @@ if (h->lock) {
 }
 ```
 
-Do not return `RES_ERROR` or `ErrorVar` without also raising an error through
-`err_setstr()` or one of its syntactic-sugar wrappers.
+If a called function returns `RES_ERROR`, assume an exception has been set;
+propagate the error upstream.  If you set a return value to `RES_ERROR` for
+an error encountered in your own function, you must set the exception.
+Exceptions are set or "raised" by calling `err_setstr()` or one of its
+syntactic-sugar wrappers in `src/errmsg.c`.
+
+`RES_ERROR` and `ErrorVar` mean the same thing: an error has been encountered
+and an exception has been set.  `ErrorVar` is the error return value for
+functions returning an object handle and `RES_ERROR` is the error return value
+for functions returning an `enum result_t`.
+
+Do not raise an exception and return NULL.  An example use of NULL as a return
+value is to mean "item not found".  In some contexts this is not an error.
+If it is an error, return ErrorVar or, if the pointer is not an object handle
+type, return `RES_ERROR` and use a by-reference argument for the search result.
 
 If a called function could return `RES_ERROR_NORAISE`, the caller should
 intercept this and decide what to do.  The main purpose of `RES_ERROR_NORAISE`

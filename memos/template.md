@@ -7,13 +7,23 @@
 - Supersedes: [Memo link, or none]
 - Superseded by: [Memo link, or none]
 
-## Abstract
+<!--
+Number sections as they exist in your own memo.  This is just an example.  Do
+not insert a blank section just to make your section numbering match this
+template.
+
+Numbering is not enforced and may be cumbersome if the memo is very short, but
+do use numbering if someone citing the memo is likely to benefit from naming a
+section number.
+-->
+
+## 1. Abstract
 
 [Describe the problem and why a decision is needed. Include relevant
 current behavior, constraints, and assumptions. Give enough background
 for someone reading this memo without the original discussion.]
 
-## Context
+## 2. Context
 
 [If the abstract would be too big, instead put the description here and let
 the abstract be a smaller summary.  Use your judgment whether a context
@@ -21,43 +31,43 @@ section is large enough to justify itself; pretend like you have actually
 read an article's abstract before and you know what a proper abstract size
 should be.]
 
-## Decision drivers
+## 3. Decision drivers
 
 - [Requirement or constraint that matters to this decision.]
 - [Another consideration, such as simplicity or runtime cost.]
 
-## Options considered
+## 4. Options considered
 
-### [Option A]
+### 4.1 [Option A]
 
 [Describe the approach, its benefits, and its drawbacks.]
 
-### [Option B]
+### 4.2 [Option B]
 
 [Describe the approach, its benefits, and its drawbacks. Include keeping
 the current behavior as an option when that is reasonable.]
 
-## Decision
+## 5. Decision
 
 [State the chosen approach clearly, including its scope. Explain why it
 best fits the decision drivers and why the alternatives were declined.]
 
-## Consequences
+## 6. Consequences
 
-### Benefits
+### 6.1 Benefits
 
 - [Expected improvement.]
 
-### Costs and risks
+### 6.2 Costs and risks
 
 - [Tradeoff, limitation, maintenance cost, or remaining uncertainty.]
 
-## Follow-up
+## 7. Follow-up
 
 - [Implementation, documentation, or validation work still needed.]
 - [Evidence or conditions that would justify revisiting this decision.]
 
-## References
+## 8. References
 
 - [Related memo, source file, issue, experiment, or discussion.]
 

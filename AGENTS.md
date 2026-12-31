@@ -112,3 +112,26 @@ the following:
   object, and the function-like macro `VAR_DECR_REF()` consumes a
   reference to the object.
 
+## Additional Information Agents May Find Useful
+
+### C Comment Reference Conventions
+
+To reduce comment bloat and misrepeated information, comments sometimes
+abbreviate themselves by simply referring to an external source.  Two
+conventions in particular are beginning to take shape:
+
+- When refering to a **Github issue**, C comments use `#` followed by the issue
+  number, e.g.
+
+  ```c
+  /* FIXME: See issue #87 */
+  ```
+
+- When refering to a **EVCMEM** (a published memo in `memos/published`), C
+  comments use `EVCMEM` followed by the memo number, and optionally a section
+  number, e.g.
+
+  ```c
+  /* Rationale: see EVCMEM 051 1.2 */
+  ```
+

@@ -7,12 +7,12 @@
 - Supersedes: none
 - Superseded by: none
 
-## Abstract
+## 1. Abstract
 
 This is a description of the desired (and for the most part, followed) C
 programming style for EvilCandy.
 
-## General Principles
+## 2. General Principles
 
 If you have read [Linux's C style guide](https://docs.kernel.org/process/coding-style.html),
 then you are already half-way there.  It is *mostly* correct, insofar as it
@@ -34,7 +34,7 @@ hubris gets the better of you too.
 Not all existing code follows these guidelines perfectly, but do not use that
 as an excuse.
 
-## Common Project Helpers
+## 3. Common Project Helpers
 
 Use existing project helpers and conventions:
 
@@ -54,7 +54,7 @@ Tools under `tools/` are not a part of the EvilCandy binary and may use
 ordinary libc allocation directly, but new runtime code should follow the
 interpreter conventions.
 
-## Files and Includes
+## 4. Files and Includes
 
 Use angle brackets when including project headers.
 
@@ -115,7 +115,7 @@ extern void test_locations(struct tap_t *tap);
 extern void test_unpack(struct tap_t *tap);
 ```
 
-## Indentation and Whitespace
+## 5. Indentation and Whitespace
 
 Tabs are 8 characters.  Why would you even ask?
 
@@ -134,7 +134,7 @@ are string-literal arguments to `err_setstr()`.
 Avoid using more than two adjacent blank lines.  As a visual separator, just
 one blank line should do.
 
-## Braces and Control Flow
+## 6. Braces and Control Flow
 
 Use K&R-style braces for functions and control statements.
 
@@ -204,7 +204,7 @@ descriptive labels such as `err:` or `resize:` and keep the target nearby.
 `goto` may be used to break out of things like nested loops, but before you do
 that, question whether your algorithm isn't what's at fault.
 
-## Names
+## 7. Names
 
 Look at any file in the cpython source tree or any file written for Windows
 before 1995 and do the exact opposite.  For naming variables, Linux is again
@@ -237,7 +237,7 @@ or `line` is typically the start of the pointer.
 
 Do not embed the type in the variable name.
 
-## Typedefs, Enums, and Other Custom Types
+## 8. Typedefs, Enums, and Other Custom Types
 
 **Typedefs** should be used for only two purposes:
 
@@ -288,7 +288,7 @@ qualification, don't reinvent the standard C library.  `stdint.h` and
 `stdbool.h` are especially useful for desired typedefs.  Do **NOT** make a
 typedef like `typedef unsigned int u32;`!!
 
-### Writing Pointers and Declarations
+### 8.1. Writing Pointers and Declarations
 
 Attach `*` to the declarator, not the base type.
 
@@ -311,14 +311,14 @@ Use `sizeof(*ptr)` when allocating an object through a pointer.
 new_array = ecalloc(nr_elem * sizeof(*new_array));
 ```
 
-## Functions
+## 9. Functions
 
 Keep functions focused.  Use file-local helpers to keep them manageable.
 Always declare these helpers `static` if they are not needed outside the file.
 Do not declare a static helper `inline` unless it is only a line or two;
 otherwise let the compiler decide whether or not to inline it.
 
-## Comments and Documentation
+## 10. Comments and Documentation
 
 For API functions, kernel-doc style is preferred.  Do not go overboard with
 sigils and such; these comments will not be parsed.  I simply find kernel-doc
@@ -361,7 +361,7 @@ Better to have them be one-line like
 The convention of referring to a Github issue as `#` followed by a number is
 preferred.  It is easy to grep, making the removal of stale comments easier.
 
-## Memory and Object Ownership
+## 11. Memory and Object Ownership
 
 Most interpreter allocation should go through the EvilCandy wrappers:
 
@@ -398,7 +398,7 @@ for (i = at; i < at + n_items; i++)
         VAR_DECR_REF(h->items[i]);
 ```
 
-## Error Handling and Assertions
+## 12. Error Handling and Assertions
 
 Use `bug_on()` for internal programmer errors and impossible states.
 
@@ -440,7 +440,7 @@ make the error's high-level meaning clearer.  So do not propagate
 `RES_ERROR_NORAISE` upstream unless you know the cause of it and have included
 it in your own function's documentation.  But always propagate `RES_ERROR`.
 
-## Preprocessor Style
+## 13. Preprocessor Style
 
 Do not use macros where an enumeration will do.  Otherwise, use them sparingly
 and as locally as possible.  Keep function-like macros parenthesized and use
@@ -461,11 +461,11 @@ Keep `#if` / `#else` / `#endif` comments when the block is nontrivial.
 #endif /* !DBUG_REPORT_VARS_ON_EXIT */
 ```
 
-## Struct and Inline Helpers
+## 14. Struct and Inline Helpers
 
 Put private structs in `.c` files or internal headers.  Public headers should
 expose only what callers need.
 
-## References
+## 15. References
 
 [^1]: Kernighan and Plauger, *The Elements of Programming Style*, second ed.  New York: McGraw Hill, 1978.

@@ -84,7 +84,7 @@ struct xptrvar_t {
         size_t locations_size;
 };
 
-/* only serializer.c and assembler.c code should need to use these */
+/* only assemble_post.c and xptr.c code should need to use this */
 struct xptr_cfg_t {
         instruction_t *instr;
         int n_instr;

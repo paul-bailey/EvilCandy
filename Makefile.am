@@ -55,7 +55,6 @@ src_libevilcandy_la_SOURCES = \
         src/op.c \
         src/path.c \
         src/readline.c \
-        src/reassemble.c \
         src/string_writer.c \
         src/strto.c \
         src/token.c \

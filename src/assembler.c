@@ -375,6 +375,56 @@ localmap_push(struct assemble_t *a, int idx)
         buffer_putd(&a->fr->af_localmap, &idx, sizeof(int));
 }
 
+static void
+assemble_frame_push(struct assemble_t *a, long long funcno, Object *name)
+{
+        struct as_frame_t *fr;
+
+        fr = emalloc(sizeof(*fr));
+        memset(fr, 0, sizeof(*fr));
+
+        fr->af_locals   = arrayvar_new(0);
+        fr->af_closures = arrayvar_new(0);
+        fr->af_rodata   = arrayvar_new(0);
+        fr->af_names    = arrayvar_new(0);
+        fr->af_funcname = name ? VAR_NEW_REF(name) : NULL;
+        /* memset did this, but just in case buffer.c internals change... */
+        buffer_init(&fr->af_localmap);
+        buffer_init(&fr->af_labels);
+        buffer_init(&fr->af_instr);
+        buffer_init(&fr->af_locations);
+
+        fr->funcno = funcno;
+        fr->line = a->oc ? a->oc->start_line : 1;
+
+        list_init(&fr->list);
+        list_add_tail(&fr->list, &a->active_frames);
+
+        a->fr = fr;
+}
+
+/*
+ * This doesn't destroy the frame.
+ * It just removes the frame from the 'active' list.
+ */
+static void
+assemble_frame_pop(struct assemble_t *a)
+{
+        struct as_frame_t *fr = a->fr;
+        bug_on(list_is_empty(&a->active_frames));
+
+        /*
+         * first to start will be last to finish, so prepending these
+         * instead of appending them will make it easier to put the entry
+         * point first.
+         */
+        list_remove(&fr->list);
+        list_add_front(&fr->list, &a->finished_frames);
+
+        if (!list_is_empty(&a->active_frames))
+                a->fr = list2frame(a->active_frames.prev);
+}
+
 /* arg may be NULL, it's the arg1 for LOAD/ASSIGN commands & such */
 static int
 as_symbol_seek(struct assemble_t *a, Object *name, int *arg)
@@ -496,6 +546,14 @@ as_next_label(struct assemble_t *a)
         buffer_putd(&a->fr->af_locations, &tmp_loc, sizeof(tmp_loc));
 
         return assemble_frame_next_label(a->fr);
+}
+
+static void
+assemble_label_here(struct assemble_t *a)
+{
+        int res = as_set_label(a, as_next_label(a));
+        bug_on(res < 0);
+        (void)res;
 }
 
 static int
@@ -1977,10 +2035,7 @@ assemble_binary_operators_r(struct assemble_t *a,
 static int
 assemble_expr2_binary(struct assemble_t *a)
 {
-        /*
-         * FIXME: Lots of tables means lots of recursion, without the
-         * relief of tail-call optimization.
-         */
+        /* FIXME: See #90.  This level of stack burden is unnecessary */
         static const struct token_to_opcode_t POW_TOK2OP[] = {
                 { .tok = OC_POW,    .opcode = INSTR_POW },
                 { .tok = -1 }
@@ -3419,22 +3474,8 @@ assemble_next(struct assemble_t *a, bool toeof, unsigned int flags)
 /*
  * assemble() and assemble_string() are the only intentional API
  * functions.  The rest below are forward-declared in internal/assemble.h
- * and used by assemble_post.c and reassemble.c.
+ * and used by assemble_post.c
  */
-
-void
-assemble_label_here(struct assemble_t *a)
-{
-        int res = as_set_label(a, as_next_label(a));
-        bug_on(res < 0);
-        (void)res;
-}
-
-void
-assemble_add_instr(struct assemble_t *a, int opcode, int arg1, int arg2)
-{
-        add_instr(a, opcode, arg1, arg2);
-}
 
 int
 assemble_frame_next_label(struct as_frame_t *fr)
@@ -3476,57 +3517,6 @@ assemble_seek_rodata(struct assemble_t *a, Object *v)
         return i;
 }
 
-void
-assemble_frame_push(struct assemble_t *a, long long funcno, Object *name)
-{
-        struct as_frame_t *fr;
-
-        fr = emalloc(sizeof(*fr));
-        memset(fr, 0, sizeof(*fr));
-
-        fr->af_locals   = arrayvar_new(0);
-        fr->af_closures = arrayvar_new(0);
-        fr->af_rodata   = arrayvar_new(0);
-        fr->af_names    = arrayvar_new(0);
-        fr->af_funcname = name ? VAR_NEW_REF(name) : NULL;
-        /* memset did this, but just in case buffer.c internals change... */
-        buffer_init(&fr->af_localmap);
-        buffer_init(&fr->af_labels);
-        buffer_init(&fr->af_instr);
-        buffer_init(&fr->af_locations);
-
-        fr->funcno = funcno;
-        fr->line = a->oc ? a->oc->start_line : 1;
-
-        list_init(&fr->list);
-        list_add_tail(&fr->list, &a->active_frames);
-
-        a->fr = fr;
-}
-
-/*
- * This doesn't destroy the frame.
- * It just removes the frame from the 'active' list.
- */
-void
-assemble_frame_pop(struct assemble_t *a)
-{
-        struct as_frame_t *fr = a->fr;
-        bug_on(list_is_empty(&a->active_frames));
-
-        /*
-         * first to start will be last to finish, so prepending these
-         * instead of appending them will make it easier to put the entry
-         * point first.
-         */
-        list_remove(&fr->list);
-        list_add_front(&fr->list, &a->finished_frames);
-
-        /* list is empty in reassemble mode */
-        if (!list_is_empty(&a->active_frames))
-                a->fr = list2frame(a->active_frames.prev);
-}
-
 #if DBUG_PROFILE_LOAD_TIME
 # define CLOCK_DECLARE() clock_t __FUNCTION__##clk
 # define CLOCK_SAVE() \
@@ -3560,7 +3550,6 @@ assemble_frame_pop(struct assemble_t *a)
 Object *
 assemble(const char *filename, FILE *fp, Object *localdict)
 {
-        int firsttok;
         Object *ret;
         struct assemble_t *a;
         bool toeof;
@@ -3572,22 +3561,8 @@ assemble(const char *filename, FILE *fp, Object *localdict)
 
         toeof = !localdict;
 
-        /*
-         * If first token is a dot, it can't be EvilCandy source,
-         * but it could be a disassembly.
-         */
         CLOCK_SAVE();
-        if (as_lex(a) < 0) {
-                /* oops, never mind, something's unparseable */
-                free_assembler(a);
-                return ErrorVar;
-        }
-        firsttok = a->oc->t;
-        as_unlex(a);
-        if (toeof && firsttok == OC_PER)
-                ret = reassemble(a);
-        else
-                ret = assemble_next(a, toeof, localdict ? FE_TOP : 0);
+        ret = assemble_next(a, toeof, localdict ? FE_TOP : 0);
         CLOCK_REPORT();
 
         bug_on(ret != ErrorVar && err_occurred());

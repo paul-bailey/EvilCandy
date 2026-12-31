@@ -345,9 +345,6 @@ disassemble_(FILE *fp, Object *ex,
 /**
  * pretty disassemble - comments, header defines, enumerated
  *                      opcodes and arguments.
- * This is technically reverse-compilable, but the verbosity means
- * bigger file and slower parsing; for serialization, use
- * disassemble_minimal.
  */
 void
 disassemble(FILE *fp, Object *ex, const char *sourcefile_name)

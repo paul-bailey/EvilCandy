@@ -869,7 +869,7 @@ func_label_to_frame(struct assemble_t *a, long long funcno)
  * @fr: Entry-level assembly frame.  This function will recursively call
  *      itself to create all the descendant XptrType objects.
  */
-Object *
+static Object *
 assemble_frame_to_xptr(struct assemble_t *a, struct as_frame_t *fr)
 {
         static long recursion;
@@ -883,9 +883,7 @@ assemble_frame_to_xptr(struct assemble_t *a, struct as_frame_t *fr)
          * a pointer to another XptrType object.  This means that we have
          * to process the most deeply nested functions first, hence the
          * recursion.  assembler.c already checked against runaway
-         * recursion for us, and in the case of reassemble(), that
-         * disassembly was generated from code that also was checked by
-         * assemble() some time in the past.
+         * recursion for us.
          *
          * ...but we'd be reckless to assume it, so add this inexpensive
          * recursion guard anyway.
@@ -1098,7 +1096,7 @@ assemble_post(struct assemble_t *a)
         }
 
         /*
-         * See as_frame_pop().
+         * See assemble_frame_pop().
          * First child of finished_frames is also our entry point.
          */
         return assemble_frame_to_xptr(

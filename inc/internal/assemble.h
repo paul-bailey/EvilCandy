@@ -121,22 +121,11 @@ static inline int as_frame_nlabel(struct as_frame_t *fr)
 
 /* assemble.c */
 extern int assemble_seek_rodata(struct assemble_t *a, Object *v);
-extern void assemble_label_here(struct assemble_t *a);
-extern void assemble_frame_push(struct assemble_t *a,
-                                long long funcno, Object *name);
-extern void assemble_frame_pop(struct assemble_t *a);
-extern void assemble_add_instr(struct assemble_t *a, int opcode,
-                               int arg1, int arg2);
 extern int assemble_frame_next_label(struct as_frame_t *fr);
 extern void assemble_frame_set_label(struct as_frame_t *fr,
                                      int jmp, unsigned long val);
 
 /* assemble_post.c */
 extern Object *assemble_post(struct assemble_t *a);
-extern Object *assemble_frame_to_xptr(struct assemble_t *a,
-                                                struct as_frame_t *fr);
-
-/* reassemble.c */
-extern Object *reassemble(struct assemble_t *a);
 
 #endif /* EVC_INC_INTERNAL_ASSEMBLE_H */

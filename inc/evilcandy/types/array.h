@@ -25,10 +25,13 @@ extern enum result_t array_delete_chunk(Object *array,
                                         size_t at, size_t n_items);
 enum result_t array_insert_chunk(Object *array, int at,
                                  Object **children, size_t n_items);
-extern ssize_t array_indexof(Object *arr, Object *item);
-extern ssize_t array_rindexof(Object *arr, Object *item);
-extern ssize_t array_indexof_strict(Object *arr, Object *item);
-extern ssize_t array_indexof_from(Object *arr, Object *item, size_t at);
+extern enum result_t array_indexof(Object *arr, Object *item, ssize_t *result);
+extern enum result_t array_rindexof(Object *arr, Object *item, ssize_t *result);
+extern enum result_t array_indexof_strict(Object *arr,
+                                          Object *item,
+                                          ssize_t *result);
+extern enum result_t array_indexof_from(Object *arr, Object *item,
+                                        size_t at, ssize_t *result);
 extern Object *array_getslice(Object *obj, ssize_t start,
                               ssize_t stop, ssize_t step);
 

@@ -30,11 +30,6 @@
 #include <stdlib.h> /*< XXX for qsort only, will be made manua later */
 #include <string.h>
 
-/*
- * FIXME: See where err_clear() is used around var_matches() call.
- * I need to find a good way to propagate these errors.
- */
-
 #define V2ARR(v_)       ((struct arrayvar_t *)(v_))
 #define V2SQ(v_)        ((struct seqvar_t *)(v_))
 
@@ -544,9 +539,17 @@ arrayvar_from_stack(Object **items, int n_items, bool consume)
         return arrayvar_new_common(n_items, items, consume);
 }
 
-static ssize_t
+/*
+ * XXX REVISIT Improvement suggestion.  All the array_indexof*() functions
+ * could have the same first three args (arr, item, result,...) and pass
+ * them to the helper function below (also with the same first three args),
+ * thereby reducing the C stack noodling.
+ */
+
+static enum result_t
 array_indexof_(Object *arr, Object *item,
-               size_t start, ssize_t stop, unsigned int flags)
+               size_t start, ssize_t stop,
+               unsigned int flags, ssize_t *result)
 {
         Object **data;
         ssize_t i, n;
@@ -556,14 +559,14 @@ array_indexof_(Object *arr, Object *item,
 
         n = seqvar_size(arr);
         if (n == 0 || stop == start)
-                return -1;
+                goto notfound;
 
         data = array_get_data(arr);
 
         if (!(flags & AF_RIGHT)) {
                 bug_on(stop < start);
                 if (start >= n)
-                        return -1;
+                        goto notfound;
                 if (stop > n)
                         stop = n;
                 for (i = start; i < stop; i++) {
@@ -572,11 +575,13 @@ array_indexof_(Object *arr, Object *item,
                                 continue;
 
                         if (var_matches(item, data[i], &matches) == RES_ERROR)
-                                err_clear();
-                        else if (matches)
-                                return i;
+                                return RES_ERROR;
+                        if (matches) {
+                                *result = i;
+                                return RES_OK;
+                        }
                 }
-                return (ssize_t)-1;
+                goto notfound;
         } else {
                 if (start >= n)
                         start = n-1;
@@ -587,47 +592,54 @@ array_indexof_(Object *arr, Object *item,
                         if (strict && item->v_type != data[i]->v_type)
                                 continue;
                         if (var_matches(item, data[i], &matches) == RES_ERROR)
-                                err_clear();
-                        else if (matches)
-                                return i;
+                                return RES_ERROR;
+                        if (matches) {
+                                *result = i;
+                                return RES_OK;
+                        }
                 }
-                return (ssize_t)-1;
+                goto notfound;
         }
+
+notfound:
+        *result = (ssize_t)-1;
+        return RES_OK;
 }
 
 /**
  * array_indexof - Get index of @item in @arr
  * @arr: Array
  * @item: item to get index of
+ * @result: index in @arr if found, -1 if not
  *
- * Return: index in @arr, or -1 if not found.
+ * Return: RES_OK or RES_ERROR.  If RES_ERROR, @result is unreliable.
  *
  * This checks whether item **matches** anything in the array; it isn't
  * a pointer comparison.  It also matches for 1.0 == 1.
  */
-ssize_t
-array_indexof(Object *arr, Object *item)
+enum result_t
+array_indexof(Object *arr, Object *item, ssize_t *result)
 {
         bug_on(!isvar_array(arr));
-        return array_indexof_(arr, item, 0, seqvar_size(arr), 0);
+        return array_indexof_(arr, item, 0, seqvar_size(arr), 0, result);
 }
 
-ssize_t
-array_indexof_from(Object *arr, Object *item, size_t start)
+enum result_t
+array_indexof_from(Object *arr, Object *item, size_t start, ssize_t *result)
 {
         bug_on(!isvar_array(arr));
-        return array_indexof_(arr, item, start, seqvar_size(arr), 0);
+        return array_indexof_(arr, item, start, seqvar_size(arr), 0, result);
 }
 
 /**
  * array_rindexof - Like array_indexof, but from the top going backwards
  */
-ssize_t
-array_rindexof(Object *arr, Object *item)
+enum result_t
+array_rindexof(Object *arr, Object *item, ssize_t *result)
 {
         bug_on(!isvar_array(arr));
-        return array_indexof_(arr, item,
-                              seqvar_size(arr)-1, -1, AF_RIGHT);
+        return array_indexof_(arr, item, seqvar_size(arr)-1, -1,
+                              AF_RIGHT, result);
 }
 
 /**
@@ -638,10 +650,11 @@ array_rindexof(Object *arr, Object *item)
  * where used in assembler.c.  Most UAPI stuff considers numbers of
  * different types to possibly match.
  */
-ssize_t
-array_indexof_strict(Object *arr, Object *item)
+enum result_t
+array_indexof_strict(Object *arr, Object *item, ssize_t *result)
 {
-        return array_indexof_(arr, item, 0, seqvar_size(arr), AF_STRICT);
+        return array_indexof_(arr, item, 0, seqvar_size(arr),
+                              AF_STRICT, result);
 }
 
 /* type_t .reset callback */
@@ -1018,7 +1031,8 @@ do_array_index(Frame *fr)
         if (stop < start)
                 goto notfound;
 
-        i = array_indexof_(self, xarg, start, stop, 0);
+        if (array_indexof_(self, xarg, start, stop, 0, &i) == RES_ERROR)
+                return ErrorVar;
         if (i < 0)
                 goto notfound;
 
@@ -1046,7 +1060,7 @@ do_array_count(Frame *fr)
         for (i = 0; i < n; i++) {
                 bool matches;
                 if (var_matches(xarg, data[i], &matches) == RES_ERROR)
-                        err_clear();
+                        return ErrorVar;
                 else if (matches)
                         count++;
         }

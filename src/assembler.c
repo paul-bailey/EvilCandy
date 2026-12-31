@@ -272,7 +272,12 @@ as_is_ialocal(struct assemble_t *a, Object *name)
 static int
 as_closure_seek(struct assemble_t *a, Object *name)
 {
-        return array_indexof(a->fr->af_closures, name);
+        ssize_t idx;
+        enum result_t res;
+        res = array_indexof(a->fr->af_closures, name, &idx);
+        /* FIXME: See #89: bad enough user code could trigger this bug trap */
+        bug_on(res == RES_ERROR);
+        return idx;
 }
 
 /*
@@ -377,6 +382,7 @@ as_symbol_seek(struct assemble_t *a, Object *name, int *arg)
         ssize_t i;
         int targ;
         struct as_frame_t *fr = a->fr;
+        enum result_t status;
 
         bug_on(!name || !isvar_string(name));
         /*
@@ -388,12 +394,18 @@ as_symbol_seek(struct assemble_t *a, Object *name, int *arg)
          * from as_add_local(), so stack-variable shadowing is prohibited
          * anyway.
          */
-        if ((i = array_rindexof(fr->af_locals, name)) >= 0) {
+        status = array_rindexof(fr->af_locals, name, &i);
+        /* FIXME: See #89: bad enough user code could trigger this bug trap */
+        bug_on(status == RES_ERROR);
+        if (i >= 0) {
                 i = localmap_idx(a, i);
                 targ = IARG_PTR_FP;
                 goto found;
         }
-        if ((i = array_indexof(fr->af_closures, name)) >= 0) {
+        status = array_indexof(fr->af_closures, name, &i);
+        /* FIXME: See #89: bad enough user code could trigger this bug trap */
+        bug_on(status == RES_ERROR);
+        if (i >= 0) {
                 targ = IARG_PTR_CP;
                 goto found;
         }
@@ -3452,7 +3464,11 @@ int
 assemble_seek_rodata(struct assemble_t *a, Object *v)
 {
         Object *rodata = a->fr->af_rodata;
-        ssize_t i = array_indexof_strict(rodata, v);
+        ssize_t i;
+        enum result_t res;
+        res = array_indexof_strict(rodata, v, &i);
+        /* FIXME: See #89: bad enough user code could trigger this bug trap */
+        bug_on(res == RES_ERROR);
         if (i < 0) {
                 i = seqvar_size(rodata);
                 array_append(rodata, v);

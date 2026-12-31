@@ -17,11 +17,6 @@
 
 #include <string.h>
 
-/*
- * FIXME: See where err_clear() is used around var_matches() call.
- * I need to find a good way to propagate these errors.
- */
-
 #define V2TUP(v_)               ((struct tuplevar_t *)(v_))
 
 /* **********************************************************************
@@ -91,11 +86,6 @@ tuple_cmpeq(Object *a, Object *b, bool *result)
         aitems = tuple_get_data(a);
         bitems = tuple_get_data(b);
 
-        /*
-         * XXX: See gh issue #75.  This is an error, but .cmpeq is not
-         * allowed to return an error.  That needs to be fixed a layer
-         * up, after which we need to also fix it here.
-         */
         if (recursion >= RECURSION_MAX) {
                 err_setstr(RecursionError, "Recurion limit reached");
                 return RES_ERROR;
@@ -327,7 +317,7 @@ do_tuple_index(Frame *fr)
         for (i = start; i < stop; i++) {
                 bool matches;
                 if (var_matches(xarg, data[i], &matches) == RES_ERROR)
-                        err_clear();
+                        return ErrorVar;
                 else if (matches)
                         return intvar_new(i);
         }
@@ -354,7 +344,7 @@ do_tuple_count(Frame *fr)
         for (i = 0; i < n; i++) {
                 bool matches;
                 if (var_matches(xarg, data[i], &matches) == RES_ERROR)
-                        err_clear();
+                        return ErrorVar;
                 else if (matches)
                         count++;
         }

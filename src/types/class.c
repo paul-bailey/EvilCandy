@@ -202,13 +202,13 @@ mro_candidate_appears_in_tail(Object *candidate,
         size_t i, n;
         n = seqvar_size(sequences);
         for (i = 0; i < n; i++) {
+                ssize_t idx;
                 Object *mro = array_borrowitem(sequences, i);
                 bug_on(!isvar_array(mro));
-                /*
-                 * TODO: for #78 to close, we'll need this to differentiate
-                 * between "not in array" and "error occurred"
-                 */
-                if (array_indexof_from(mro, candidate, 1) >= 1) {
+
+                if (array_indexof_from(mro, candidate, 1, &idx) == RES_ERROR)
+                        return RES_ERROR;
+                if (idx >= 1) {
                         *result = true;
                         return RES_OK;
                 }

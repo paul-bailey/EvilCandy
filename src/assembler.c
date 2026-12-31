@@ -875,6 +875,7 @@ err:
         default:
                 bug();
         }
+        /* FIXME: See #91 */
         return RES_ERROR;
 }
 
@@ -1079,6 +1080,7 @@ assemble_arrow_lambda(struct assemble_t *a)
         struct arglist_t alist;
         token_pos_t pos = as_savetok(a, NULL);
 
+        /* FIXME: See #91 */
         if (gather_arglist(a, &alist, ERRH_RETURN) == RES_ERROR) {
                 if (err_occurred())
                         goto err_clean;
@@ -3548,7 +3550,7 @@ assemble_seek_rodata(struct assemble_t *a, Object *v)
  *              interpret.
  */
 Object *
-assemble(const char *filename, FILE *fp, Object *localdict)
+assemble_a(const char *filename, FILE *fp, Object *localdict)
 {
         Object *ret;
         struct assemble_t *a;
@@ -3578,7 +3580,7 @@ assemble(const char *filename, FILE *fp, Object *localdict)
  * Return: Same type of result as assemble().
  */
 Object *
-assemble_string(const char *str, bool eval_only)
+assemble_string_a(const char *str, bool eval_only)
 {
         struct assemble_t *a;
         Object *ret;

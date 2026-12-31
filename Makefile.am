@@ -32,6 +32,7 @@ tests_c_libtest_la_SOURCES = \
 
 src_libevilcandy_la_SOURCES = \
         src/assembler.c \
+        src/assemble_branch.c \
         src/assemble_post.c \
         src/buffer.c \
         src/ctype.c \
@@ -63,6 +64,7 @@ src_libevilcandy_la_SOURCES = \
         src/var_from_format.c \
         src/vm.c \
         src/vm_getargs.c \
+        src/parser/assemble.c \
         src/builtin/builtin.c \
         src/builtin/io.c \
         src/builtin/json.c \

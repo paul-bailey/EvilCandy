@@ -21,9 +21,6 @@ fnv_hash(const void *ptr, size_t size)
         const unsigned char *end = s + size;
         hash_t hash = FNV_OFFSET;
 
-        /* FIXME: config.h should wrap 32-bit vs 64-bit hash algos */
-        bug_on(sizeof(hash_t) != 8);
-
         /*
          * XXX: s could have embedded zeros,
          * I need to worry about sticky state.

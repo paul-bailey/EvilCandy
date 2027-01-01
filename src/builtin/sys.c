@@ -4,9 +4,11 @@
 #include <evilcandy/global.h>
 #include <evilcandy/types/string.h>
 #include <evilcandy/types/dict.h>
+#include <evilcandy/err.h>
 #include <internal/builtin/io.h>
 #include <internal/builtin/sys.h>
 #include <internal/init.h>
+#include <internal/types/internal_types.h>
 #include <unistd.h>
 
 /* FIXME: replace with gbl accessor functions */
@@ -21,12 +23,11 @@
 void
 moduleinit_sys(void)
 {
-        Object *o, *k, *v;
+        Object *o, *k, *v, *ns;
 
         o = var_from_format("{O[]O[Os]}",
                             STRCONST_ID(breadcrumbs),
                             STRCONST_ID(import_path), gbl_cwd(), RCDATADIR);
-        dict_setitem(GlobalObject, STRCONST_ID(_sys), o);
 
         v = evc_file_open(STDIN_FILENO, "<stdin>",
                           false, false, CODEC_UTF8, 1);
@@ -53,10 +54,17 @@ moduleinit_sys(void)
         VAR_DECR_REF(k);
 
         k = stringvar_from_ascii("sys");
-        vm_add_global(k, o);
+        dict_setitem(GlobalObject, STRCONST_ID(_sys), o);
+        ns = namespacevar_new(o, k);
+        /* Too early to fail gracefully */
+        if (!ns || ns == ErrorVar)
+                fail("Failed to create sys namespace");
+
+        vm_add_global(k, ns);
         VAR_DECR_REF(k);
 
         VAR_DECR_REF(o);
+        VAR_DECR_REF(ns);
 }
 #undef STDIO_ARGS
 #undef STDIO_FMT
@@ -68,7 +76,7 @@ sys_getitem(Object *key)
 
         o = dict_getitem(GlobalObject, STRCONST_ID(_sys));
         bug_on(!o);
-        ret = dict_getitem(o, key);
+        ret = var_getitem(o, key);
         VAR_DECR_REF(o);
         return ret;
 }

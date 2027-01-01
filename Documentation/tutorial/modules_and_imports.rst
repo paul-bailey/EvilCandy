@@ -66,19 +66,19 @@ The Import Path
 ---------------
 
 The directories searched in the import path can be found in the list
-``sys['import_path']``.  (``sys`` does not need to be imported.  It is in
+``sys.import_path``.  (``sys`` does not need to be imported.  It is in
 the global namespace at startup by default.)  Paths at lower indices are
 searched first.  At startup, this list is populated with two directories:
 the working directory, and the directory where installed library scripts
-exist.  An additional list, ``sys['breadcrumbs']``, lists the current import
+exist.  An additional list, ``sys.breadcrumbs``, lists the current import
 depth, so that nested imports can be relative to the directory of the
 imported script rather than from the current working directory.
 
 
-``sys['breadcrumbs']`` and ``sys['import_path']`` should never be touched.
+``sys.breadcrumbs`` and ``sys.import_path`` should never be touched.
 If you need to add a directory to the import path, use the ``-I PATH``
 option from the command-line.  Multiple ``-I`` options may be used on the
-same command line.  The ultimate order of ``sys['import_path']`` will be:
+same command line.  The ultimate order of ``sys.import_path`` will be:
 
 +-----+-------------------------------------------------------+
 | 1   | ``.`` or directory of import currently being executed |

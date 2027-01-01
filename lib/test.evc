@@ -47,7 +47,7 @@ function methodcall_throws_exception(obj, method_name, args) {
 class Test() {
     .__init__ = function(self, **kwargs) {
         let opts = {
-            'file': sys['breadcrumbs'][-1],
+            'file': sys.breadcrumbs[-1],
             'name': null,
         } | kwargs;
         self.file = opts['file'].split(sep='/')[-1];

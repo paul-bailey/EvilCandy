@@ -1,7 +1,8 @@
-# EVCMEM ?: C Coding Style
+# EVCMEM 001: C Coding Style
 
-- Status: ?
-- Date: ?
+- Type: Process
+- Status: Proposed
+- Date: 2026-12-31
 - Author: Paul Bailey
 
 ## 1. Abstract

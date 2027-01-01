@@ -3,20 +3,49 @@
 The `drafts` directory contain ADR-like memos.
 These are editable and removable.
 
-The `published` directory contains frozen memos.  DO NOT edit these,
-even for typos.  Instead they may only be superceded by later memos.
+The `published` directory contains frozen memos.
 
-## Owner of `published` Directory:
+## The `published` Directory:
+
+### Current Owner
 
 Paul Bailey
 - email (which hasn't been checked in years): <roscidcup@falstaffandme.com>
 - website: <https://falstaffandme.com>
 
+### What Is Editable in a Published Memo?
+
+After a memo has been numbered and moved to `published`, the following edits
+may occur afterward:
+
+- The header's `Status:` entry may change.
+- If another memo supersedes it, a `Superseded by:` entry may be added to the
+  header.
+
+ALL OTHER EDITS, INCLUDING TYPO FIXES, ARE NOT ALLOWED.
+
 ## How to Write Memos
 
-`template.md` is a template example of a "proposal"-type memo.  The header
-material up to and including **Abstract** are mandatory.  The remaining sections
-are optional, depending on the type of memo.
+`template.md` is a template example of a "proposal"-type memo.  A header
+is mandatory.  If a memo is large enough to contain multiple sections, an
+Abstract section at the top is mandatory.
+
+The header must contain the following minimum fields:
+- Type
+- Status
+- Date
+- Author
+
+The header must also contain the following fields if they are applicable:
+- Supersedes
+- Superseded by
+
+The following two rules about style may seem to contradict each other, but
+try to follow them anyway:
+
+1. Be precise in your language.  Be wary of using casual language which
+   happens to be overloaded by matching technical jargon.
+2. Write in English, not IEEE-ese.
 
 ### Dos and Don'ts, Based on Type of Memo
 

@@ -1,16 +1,25 @@
 # EVCMEM 0: Template for EvilCandy Memos
 
+- Type: [Informational | Process | Standards Track]
 - Status: [Proposed | Accepted | Rejected | Superseded]
 - Date: [YYYY-MM-DD]
 - Author: [Name]
-- Accepted by: [Name, or pending]
-- Supersedes: [Memo link, or none]
-- Superseded by: [Memo link, or none]
+- Supersedes: [EVCMEM NNN]
+- Superseded by: [EVCMEM NNN]
 
 <!--
-Number sections as they exist in your own memo.  This is just an example.  Do
-not insert a blank section just to make your section numbering match this
-template.
+Do not add a "Supersedes" entry in the header unless the memo supersedes
+something.  If the memo supersedes multiple memos, name each one fully, like
+"EVCMEM 001, EVCMEM 002, EVCMEM 003", not like "EVCMEM 001, 002, 003".
+
+Do not add a "Superseded by" entry in the header for initial publication
+It will be added later if something supersedes the memo.
+-->
+
+<!--
+Number sections in the order that they exist in your own memo.  This is just an
+example.  Do not insert a blank section just to make your section numbering match
+this template.
 
 Numbering is not enforced and may be cumbersome if the memo is very short, but
 do use numbering if someone citing the memo is likely to benefit from naming a
@@ -71,11 +80,4 @@ best fits the decision drivers and why the alternatives were declined.]
 
 - [Related memo, source file, issue, experiment, or discussion.]
 
-<!--
-Remove these instructions and replace all placeholders before publishing.
-Omit optional sections or fields that do not help explain the decision.
 
-Draft memos may be edited or removed. Published memos are frozen, even
-for typo fixes. Record later changes in a new memo that supersedes the
-published memo; do not edit the published memo to add a backlink.
--->

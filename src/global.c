@@ -7,12 +7,13 @@
  *
  * TODO: Separate the exception stuff and put in in another C file.
  *
- * XXX REVISIT: global/gbl_xxxx is now a misleading name.
- * Maybe runtime/rt_xxx is more appropriate?
+ * XXX REVISIT: See #93. global/gbl_xxxx is now a misleading name.
  */
+#include <evilcandy/err.h>
 #include <evilcandy/vm.h>
 #include <evilcandy/global.h>
 #include <evilcandy/types/bytes.h>
+#include <evilcandy/types/array.h>
 #include <evilcandy/types/class.h>
 #include <evilcandy/types/function.h>
 #include <evilcandy/types/dict.h>
@@ -42,6 +43,8 @@ static struct global_t {
         /* c-api handles to some built-in classes */
         Object *classes[N_GBL_CLASSES];
         Object *interned_strings; /*< a set */
+        Object *breadcrumbs;
+        Object *import_path;
 
         /*
          * TODO: vm in vm.c belongs here.
@@ -138,6 +141,19 @@ initialize_global_object(void)
 
         /* gotta set this early because moduleinit_sys needs it */
         gbl.cwd = evc_getcwd();
+
+        /* And path.c needs this -- breadcrumbs and import path */
+        gbl.breadcrumbs = arrayvar_new(0);
+        if (!gbl.breadcrumbs || gbl.breadcrumbs == ErrorVar)
+                fail("Cannot create breadcrumbs");
+        gbl.import_path = arrayvar_new(0);
+        if (!gbl.breadcrumbs || gbl.breadcrumbs == ErrorVar)
+                fail("Cannot create import path");
+        array_append(gbl.import_path, gbl_cwd());
+        /* FIXME: See issue #87 */
+        k = stringvar_from_ascii(RCDATADIR);
+        array_append(gbl.import_path, k);
+        VAR_DECR_REF(k);
 
         GlobalObject = dictvar_new();
         moduleinit_sys();
@@ -296,6 +312,8 @@ cfile_deinit_global(void)
         }
 
         VAR_DECR_REF(gbl.interned_strings);
+        VAR_DECR_REF(gbl.breadcrumbs);
+        VAR_DECR_REF(gbl.import_path);
 
         codec_deinit_gbl(gbl.subsys.codec);
         token_deinit_gbl(gbl.subsys.token);
@@ -349,6 +367,18 @@ gbl_new_empty_bytes(void)
         return gbl.empty_bytes
                 ? VAR_NEW_REF(gbl.empty_bytes)
                 : bytesvar_new((unsigned char *)"", 0);
+}
+
+Object *
+gbl_borrow_breadcrumbs(void)
+{
+        return gbl.breadcrumbs;
+}
+
+Object *
+gbl_borrow_import_path(void)
+{
+        return gbl.import_path;
 }
 
 void

@@ -90,28 +90,25 @@ push_path_from(const char *requested_file, const char *refpath, bool script)
                 Object *bc, *bcnew;
                 char *notdir;
 
-                bc = sys_getitem(STRCONST_ID(breadcrumbs));
+                bc = gbl_borrow_breadcrumbs();
                 bug_on(!bc || bc == ErrorVar || !isvar_array(bc));
                 bcnew = stringvar_new(newpath);
                 array_append(bc, bcnew);
                 VAR_DECR_REF(bcnew);
-                VAR_DECR_REF(bc);
 
                 notdir = find_notdir(newpath);
                 *notdir = '\0';
                 if (script) {
-                        Object *po = sys_getitem(STRCONST_ID(import_path));
+                        Object *po = gbl_borrow_import_path();
                         Object *np = stringvar_new(newpath);
                         array_setitem(po, 0, np);
                         VAR_DECR_REF(np);
-                        VAR_DECR_REF(po);
                 }
         }
         efree(newpath);
         return fp;
 }
 
-/* Currently always returns RES_OK */
 enum result_t
 path_insert(const char *path)
 {
@@ -138,7 +135,7 @@ path_insert(const char *path)
          *  1...n-2   paths inserted with -I command-line option
          *  n-1       path determined by rcdatadir
          */
-        import_paths = sys_getitem(STRCONST_ID(import_path));
+        import_paths = gbl_borrow_import_path();
         /*
          * Bug, not error.  This is early, before user could have
          * manipulated sys.import_path[].
@@ -147,7 +144,6 @@ path_insert(const char *path)
         array_insert_chunk(import_paths, 1, &pathobj, 1);
 
         VAR_DECR_REF(pathobj);
-        VAR_DECR_REF(import_paths);
         return RES_OK;
 }
 
@@ -171,7 +167,7 @@ push_path(const char *requested_file)
                 size_t i, npath;
                 FILE *fp;
 
-                paths = sys_getitem(STRCONST_ID(import_path));
+                paths = gbl_borrow_import_path();
                 bug_on(!paths || !isvar_seq(paths));
                 npath = seqvar_size(paths);
                 fp = NULL;
@@ -198,7 +194,6 @@ push_path(const char *requested_file)
                         if (fp)
                                 break;
                 }
-                VAR_DECR_REF(paths);
                 return fp;
         }
 }
@@ -208,8 +203,8 @@ pop_path(void)
 {
         Object *bc, *import_path;
 
-        bc = sys_getitem(STRCONST_ID(breadcrumbs));
-        import_path = sys_getitem(STRCONST_ID(import_path));
+        bc = gbl_borrow_breadcrumbs();
+        import_path = gbl_borrow_import_path();
 
         bug_on(!bc || !isvar_array(bc));
         bug_on(!import_path || !isvar_array(import_path));
@@ -242,7 +237,5 @@ pop_path(void)
 
                 VAR_DECR_REF(new_importdir);
         }
-        VAR_DECR_REF(import_path);
-        VAR_DECR_REF(bc);
 }
 

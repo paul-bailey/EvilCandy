@@ -120,7 +120,8 @@ static inline int as_frame_nlabel(struct as_frame_t *fr)
         { return buffer_size(&fr->af_labels) / sizeof(short); }
 
 /* assemble.c */
-extern int assemble_seek_rodata(struct assemble_t *a, Object *v);
+extern enum result_t assemble_seek_rodata(struct assemble_t *a,
+                                          Object *v, int *result);
 extern int assemble_frame_next_label(struct as_frame_t *fr);
 extern void assemble_frame_set_label(struct as_frame_t *fr,
                                      int jmp, unsigned long val);

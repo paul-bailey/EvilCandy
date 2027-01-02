@@ -50,6 +50,8 @@
 #include <internal/types/string.h>
 #include <internal/types/internal_types.h>
 
+#include <limits.h>
+
 #if DBUG_PROFILE_LOAD_TIME
 # include <time.h>
 #endif
@@ -269,15 +271,19 @@ as_is_ialocal(struct assemble_t *a, Object *name)
         return has;
 }
 
-static int
-as_closure_seek(struct assemble_t *a, Object *name)
+static enum result_t
+as_closure_seek(struct assemble_t *a, Object *name, int *idx)
 {
-        ssize_t idx;
-        enum result_t res;
-        res = array_indexof(a->fr->af_closures, name, &idx);
-        /* FIXME: See #89: bad enough user code could trigger this bug trap */
-        bug_on(res == RES_ERROR);
-        return idx;
+        ssize_t t_idx;
+        if (array_indexof(a->fr->af_closures, name, &t_idx) == RES_ERROR)
+                return RES_ERROR;
+        if (t_idx > INT_MAX || t_idx < INT_MIN) {
+                err_setstr(SyntaxError, "Cannot support %lld closures",
+                                (long long)t_idx);
+                return RES_ERROR;
+        }
+        *idx = (int)t_idx;
+        return RES_OK;
 }
 
 /*
@@ -426,13 +432,12 @@ assemble_frame_pop(struct assemble_t *a)
 }
 
 /* arg may be NULL, it's the arg1 for LOAD/ASSIGN commands & such */
-static int
-as_symbol_seek(struct assemble_t *a, Object *name, int *arg)
+static enum result_t
+as_symbol_seek(struct assemble_t *a, Object *name, int *arg, int *result)
 {
         ssize_t i;
         int targ;
         struct as_frame_t *fr = a->fr;
-        enum result_t status;
 
         bug_on(!name || !isvar_string(name));
         /*
@@ -444,26 +449,26 @@ as_symbol_seek(struct assemble_t *a, Object *name, int *arg)
          * from as_add_local(), so stack-variable shadowing is prohibited
          * anyway.
          */
-        status = array_rindexof(fr->af_locals, name, &i);
-        /* FIXME: See #89: bad enough user code could trigger this bug trap */
-        bug_on(status == RES_ERROR);
+        if (array_rindexof(fr->af_locals, name, &i) == RES_ERROR)
+                return RES_ERROR;
         if (i >= 0) {
                 i = localmap_idx(a, i);
                 targ = IARG_PTR_FP;
                 goto found;
         }
-        status = array_indexof(fr->af_closures, name, &i);
-        /* FIXME: See #89: bad enough user code could trigger this bug trap */
-        bug_on(status == RES_ERROR);
+        if (array_indexof(fr->af_closures, name, &i) == RES_ERROR)
+                return RES_ERROR;
         if (i >= 0) {
                 targ = IARG_PTR_CP;
                 goto found;
         }
-        return -1;
+        *result = -1;
+        return RES_OK;
 found:
         if (arg)
                 *arg = targ;
-        return i;
+        *result = i;
+        return RES_OK;
 }
 
 static void
@@ -556,17 +561,20 @@ assemble_label_here(struct assemble_t *a)
         (void)res;
 }
 
-static int
-as_seek_rodata_tok(struct assemble_t *a, struct token_t *oc)
+static enum result_t
+as_seek_rodata_tok(struct assemble_t *a, struct token_t *oc, int *result)
 {
-        return assemble_seek_rodata(a, oc->v);
+        return assemble_seek_rodata(a, oc->v, result);
 }
 
-static void
+static enum result_t
 ainstr_load_const(struct assemble_t *a, struct token_t *oc)
 {
-        int idx = as_seek_rodata_tok(a, oc);
+        int idx;
+        if (as_seek_rodata_tok(a, oc, &idx) == RES_ERROR)
+                return RES_ERROR;
         add_instr(a, INSTR_LOAD_CONST, 0, idx);
+        return RES_OK;
 }
 
 /*
@@ -574,29 +582,34 @@ ainstr_load_const(struct assemble_t *a, struct token_t *oc)
  * produce a reference first.  This is meant for objects generated
  * here in this assembler.
  */
-static void
+static enum result_t
 ainstr_load_const_obj(struct assemble_t *a, Object *obj)
 {
-        int idx = assemble_seek_rodata(a, obj);
+        int idx;
+        if (assemble_seek_rodata(a, obj, &idx) == RES_ERROR) {
+                VAR_DECR_REF(obj);
+                return RES_ERROR;
+        }
         VAR_DECR_REF(obj);
         add_instr(a, INSTR_LOAD_CONST, 0, idx);
+        return RES_OK;
 }
 
-static void
+static enum result_t
 ainstr_load_null(struct assemble_t *a)
 {
-        ainstr_load_const_obj(a, VAR_NEW_REF(NullVar));
+        return ainstr_load_const_obj(a, VAR_NEW_REF(NullVar));
 }
 
 /*
  * like ainstr_load_const but from an integer, not token, since
  * loading zero is common enough.
  */
-static void
+static enum result_t
 ainstr_load_const_int(struct assemble_t *a, long long ival)
 {
         Object *iobj = intvar_new(ival);
-        ainstr_load_const_obj(a, iobj);
+        return ainstr_load_const_obj(a, iobj);
 }
 
 static int
@@ -664,9 +677,14 @@ as_add_local(struct assemble_t *a, Object *name)
         int idx;
         bug_on(!name);
         bug_on(!isvar_string(name));
-        if (name && as_symbol_seek(a, name, NULL) >= 0) {
-                err_setstr(SyntaxError, "Redefining variable (%N)", name);
-                return -1;
+        if (name) {
+                int t_idx;
+                if (as_symbol_seek(a, name, NULL, &t_idx) == RES_ERROR)
+                        return -1;
+                if (t_idx >= 0) {
+                        err_setstr(SyntaxError, "Redefining variable (%N)", name);
+                        return -1;
+                }
         }
 
         idx = a->fr->af_nlocals;
@@ -906,11 +924,14 @@ assemble_slice(struct assemble_t *a)
                                                    "Empty subscript");
                                         return -1;
                                 }
-                                ainstr_load_const_int(a, 0);
+                                if (ainstr_load_const_int(a, 0) == RES_ERROR)
+                                        return -1;
                         } else if (i == 1) {
-                                ainstr_load_null(a);
+                                if (ainstr_load_null(a) == RES_ERROR)
+                                        return -1;
                         } else {
-                                ainstr_load_const_int(a, 1);
+                                if (ainstr_load_const_int(a, 1) == RES_ERROR)
+                                        return -1;
                         }
                 } else {
                         /* value provided */
@@ -957,11 +978,13 @@ assemble_function_body(struct assemble_t *a,
                        bool lambda, struct arglist_t *alist, Object *name)
 {
         int funcno = as_next_funcno(a);
-        Object *tuple = as_make_argspec(alist->n,
-                                        alist->star, alist->starstar);
+        Object *tuple;
 
-        ainstr_load_const_obj(a, idvar_new(funcno));
-        ainstr_load_const_obj(a, tuple);
+        if (ainstr_load_const_obj(a, idvar_new(funcno)) == RES_ERROR)
+                return -1;
+        tuple = as_make_argspec(alist->n, alist->star, alist->starstar);
+        if (ainstr_load_const_obj(a, tuple) == RES_ERROR)
+                return -1;
         add_instr(a, INSTR_DEFFUNC, 0, 0);
 
         assemble_frame_push(a, funcno, name);
@@ -1353,7 +1376,8 @@ assemble_object_literal(struct assemble_t *a,
                         goto err_cleanup;
                 if (collect_private)
                         add_private_datum(private_data_list, a->oc);
-                ainstr_load_const(a, a->oc);
+                if (ainstr_load_const(a, a->oc) == RES_ERROR)
+                        goto err_cleanup;
                 if (as_errlex(a, OC_EQ) < 0)
                         goto err_cleanup;
                 if (assemble_expr(a, 0) < 0)
@@ -1485,15 +1509,21 @@ assemble_classdef(struct assemble_t *a, struct token_t *name)
                 return -1;
         add_instr(a, INSTR_DEFDICT, 0, count);
 
-        if (name)
-                ainstr_load_const(a, name);
-        else
-                ainstr_load_null(a);
+        if (name) {
+                if (ainstr_load_const(a, name) == RES_ERROR)
+                        goto err_clean_private_data;
+        } else {
+                if (ainstr_load_null(a) == RES_ERROR)
+                        goto err_clean_private_data;
+        }
 
-        if (delegate)
-                ainstr_load_const(a, delegate);
-        else
-                ainstr_load_null(a);
+        if (delegate) {
+                if (ainstr_load_const(a, delegate) == RES_ERROR)
+                        goto err_clean_private_data;
+        } else {
+                if (ainstr_load_null(a) == RES_ERROR)
+                        goto err_clean_private_data;
+        }
 
         /*
          * After optimization this will all reduce to a single
@@ -1503,7 +1533,8 @@ assemble_classdef(struct assemble_t *a, struct token_t *name)
         list_foreach(p, &priv_list) {
                 struct object_literal_private_t *name;
                 name = LIST2PRIV(p);
-                ainstr_load_const(a, name->tok);
+                if (ainstr_load_const(a, name->tok) == RES_ERROR)
+                        goto err_clean_private_data;
                 priv_count++;
         }
         if (priv_count > 0) {
@@ -1516,6 +1547,10 @@ assemble_classdef(struct assemble_t *a, struct token_t *name)
         add_instr(a, INSTR_DEFCLASS, arg1, 0);
         clean_private_data(&priv_list);
         return 0;
+
+err_clean_private_data:
+        clean_private_data(&priv_list);
+        return -1;
 }
 
 static int
@@ -1530,10 +1565,13 @@ assemble_namespace(struct assemble_t *a, struct token_t *name)
                 return -1;
         add_instr(a, INSTR_DEFDICT, 0, count);
 
-        if (name)
-                ainstr_load_const(a, name);
-        else
-                ainstr_load_null(a);
+        if (name) {
+                if (ainstr_load_const(a, name) == RES_ERROR)
+                        return -1;
+        } else {
+                if (ainstr_load_null(a) == RES_ERROR)
+                        return -1;
+        }
         add_instr(a, INSTR_DEFNS, 0, 0);
         return 0;
 }
@@ -1560,7 +1598,8 @@ assemble_fstring(struct assemble_t *a)
         }
 
         add_instr(a, INSTR_DEFTUPLE, 0, count);
-        ainstr_load_const(a, a->oc);
+        if (ainstr_load_const(a, a->oc) == RES_ERROR)
+                return -1;
         add_instr(a, INSTR_FORMAT, 0, 0);
         return 0;
 }
@@ -1593,7 +1632,11 @@ maybe_closure(struct assemble_t *a, Object *name, token_pos_t pos, int *idx)
                 return RES_OK;
         }
 
-        if ((namei = as_symbol_seek(a, name, &target)) >= 0) {
+        if (as_symbol_seek(a, name, &target, &namei) == RES_ERROR) {
+                as_frame_restore(a, this_frame);
+                return RES_ERROR;
+        }
+        if (namei >= 0) {
                 add_instr(a, INSTR_ADD_CLOSURE, target, namei);
                 success = true;
         }
@@ -1603,8 +1646,7 @@ maybe_closure(struct assemble_t *a, Object *name, token_pos_t pos, int *idx)
                 array_append(a->fr->af_closures, name);
 
         /* try this again */
-        *idx = as_closure_seek(a, name);
-        return RES_OK;
+        return as_closure_seek(a, name, idx);
 }
 
 /*
@@ -1622,7 +1664,9 @@ ainstr_load_or_assign(struct assemble_t *a, int instr, token_pos_t pos)
         struct token_t *name = as_pos2tok(a, pos);
 
         /* first check if in local namespace */
-        if ((idx = as_symbol_seek(a, name->v, &arg)) >= 0) {
+        if (as_symbol_seek(a, name->v, &arg, &idx) == RES_ERROR)
+                return -1;
+        if (idx >= 0) {
                 add_instr(a, instr, arg, idx);
                 return 0;
         }
@@ -1636,7 +1680,8 @@ ainstr_load_or_assign(struct assemble_t *a, int instr, token_pos_t pos)
         }
 
         /* Must be global or interactive-mode top-level local */
-        namei = as_seek_rodata_tok(a, name);
+        if (as_seek_rodata_tok(a, name, &namei) == RES_ERROR)
+                return -1;
         if (instr == INSTR_ASSIGN_LOCAL) {
                 if (as_is_ialocal(a, name->v))
                         instr = INSTR_ASSIGN_NAME;
@@ -1789,10 +1834,12 @@ assemble_call_func(struct assemble_t *a)
                                          seqvar_size(tmp), false);
                 VAR_DECR_REF(tmp);
 
-                ainstr_load_const_obj(a, kw);
+                if (ainstr_load_const_obj(a, kw) == RES_ERROR)
+                        return -1;
                 add_instr(a, INSTR_DEFDICT_K, 0, count);
         } else {
-                ainstr_load_null(a);
+                if (ainstr_load_null(a) == RES_ERROR)
+                        return -1;
         }
 
         if (a->oc->t != OC_RPAR) {
@@ -1839,7 +1886,8 @@ assemble_super_expr(struct assemble_t *a)
          * At this point, we are most likely the soft-keyword super.
          * Overrule any user-defined symbols named "super".
          */
-        ainstr_load_const(a, a->oc);
+        if (ainstr_load_const(a, a->oc) == RES_ERROR)
+                return -1;
         add_instr(a, INSTR_GETATTR_SUPER, 0, 0);
         return 1;
 
@@ -1882,7 +1930,8 @@ assemble_expr5_atomic(struct assemble_t *a)
         case OC_STRING:
         case OC_TRUE:
         case OC_FALSE:
-                ainstr_load_const(a, a->oc);
+                if (ainstr_load_const(a, a->oc) == RES_ERROR)
+                        return -1;
                 break;
         case OC_FSTRING_START:
                 if (assemble_fstring(a) < 0)
@@ -1898,7 +1947,8 @@ assemble_expr5_atomic(struct assemble_t *a)
                  * FIXME: This expands .rodata to include a reference
                  * to NullVar.  Should I care about the effect on memory?
                  */
-                ainstr_load_null(a);
+                if (ainstr_load_null(a) == RES_ERROR)
+                        return -1;
                 break;
 
         case OC_FUNC:
@@ -2223,12 +2273,14 @@ assemble_preassign(struct assemble_t *a, int t)
         /* first check the ones that don't call assemble_expr */
         switch (t) {
         case OC_PLUSPLUS:
-                ainstr_load_const_int(a, 1);
+                if (ainstr_load_const_int(a, 1) == RES_ERROR)
+                        return -1;
                 add_instr(a, INSTR_ADD, 0, 0);
                 break;
 
         case OC_MINUSMINUS:
-                ainstr_load_const_int(a, 1);
+                if (ainstr_load_const_int(a, 1) == RES_ERROR)
+                        return -1;
                 add_instr(a, INSTR_SUB, 0, 0);
                 break;
 
@@ -2312,7 +2364,8 @@ assemble_primary_elements(struct assemble_t *a, unsigned int flags)
                 case OC_PER:
                         if (as_errlex(a, OC_IDENTIFIER) < 0)
                                 return -1;
-                        ainstr_load_const(a, a->oc);
+                        if (ainstr_load_const(a, a->oc) == RES_ERROR)
+                                return -1;
                         mres = maybe_modattr(a, flags, true);
                         if (mres < 0)
                                 return -1;
@@ -2448,7 +2501,8 @@ assemble_identifier(struct assemble_t *a, unsigned int flags)
                  */
                 if (assemble_expr(a, FE_CHECKTUPLE) < 0)
                         goto err_cleanup;
-                ainstr_assign_symbol(a, n->pos);
+                if (ainstr_assign_symbol(a, n->pos) < 0)
+                        goto err_cleanup;
                 goto zero;
         } else if (istok_assign(a->oc->t)) {
                 /*
@@ -2460,7 +2514,8 @@ assemble_identifier(struct assemble_t *a, unsigned int flags)
                         goto err_cleanup;
                 if (assemble_preassign(a, a->oc->t) < 0)
                         goto err_cleanup;
-                ainstr_assign_symbol(a, n->pos);
+                if (ainstr_assign_symbol(a, n->pos) < 0)
+                        goto err_cleanup;
                 goto zero;
         } else if (istok_indirection(a->oc->t)) {
                 /*
@@ -2536,8 +2591,10 @@ assemble_delete(struct assemble_t *a, unsigned int flags)
                         goto baddelete;
 
                 as_unlex(a);
-                ainstr_load_null(a);
-                ainstr_assign_symbol(a, pos);
+                if (ainstr_load_null(a) == RES_ERROR)
+                        return -1;
+                if (ainstr_assign_symbol(a, pos) < 0)
+                        return -1;
         }
         return 0;
 
@@ -2569,12 +2626,14 @@ assemble_declare(struct assemble_t *a, struct token_t *name,
         int namei;
         bug_on(global && name == NULL);
         if (global) {
-                namei = as_seek_rodata_tok(a, name);
+                if (as_seek_rodata_tok(a, name, &namei) == RES_ERROR)
+                        return -1;
                 add_instr(a, INSTR_NEW_GLOBAL, 0, namei);
         } else if (!!(flags & FE_TOP)) {
                 /* Interactive, top-level scope */
                 enum result_t res;
-                namei = as_seek_rodata_tok(a, name);
+                if (as_seek_rodata_tok(a, name, &namei) == RES_ERROR)
+                        return -1;
                 add_instr(a, INSTR_NEW_NAME, 0, namei);
                 bug_on(!a->localdict);
                 /* We really just care about the key, hence NullVar */
@@ -2591,7 +2650,8 @@ assemble_declare(struct assemble_t *a, struct token_t *name,
                 if (namei < 0)
                         return -1;
                 if (!(flags & FE_SKIPNULLASSIGN)) {
-                        ainstr_load_null(a);
+                        if (ainstr_load_null(a) == RES_ERROR)
+                                return -1;
                         add_instr(a, INSTR_ASSIGN_LOCAL, IARG_PTR_FP, namei);
                 }
         }
@@ -3097,7 +3157,8 @@ assemble_import_stmt(struct assemble_t *a, unsigned int flags)
                                  flags | FE_SKIPNULLASSIGN);
         if (namei < 0)
                 return -1;
-        ainstr_load_const(a, from_token);
+        if (ainstr_load_const(a, from_token) == RES_ERROR)
+                return -1;
         add_instr(a, INSTR_IMPORT, 0, 0);
         ainstr_assign_initializer(a, flags, false, namei);
         return 0;
@@ -3449,8 +3510,10 @@ assemble_next(struct assemble_t *a, bool toeof, unsigned int flags)
                 return NULL;
 
         /* need to reserve space for top-level args */
-        as_add_local(a, STRCONST_ID(__optarg__));
-        as_add_local(a, STRCONST_ID(__kwarg__));
+        if (as_add_local(a, STRCONST_ID(__optarg__)) < 0)
+                return ErrorVar;
+        if (as_add_local(a, STRCONST_ID(__kwarg__)) < 0)
+                return ErrorVar;
         do {
                 if (assemble_stmt(a, flags, -1) < 0) {
                         bug_on(!err_occurred());
@@ -3498,20 +3561,20 @@ assemble_frame_set_label(struct as_frame_t *fr, int jmp, unsigned long val)
         data[jmp] = (unsigned short)val;
 }
 
-int
-assemble_seek_rodata(struct assemble_t *a, Object *v)
+enum result_t
+assemble_seek_rodata(struct assemble_t *a, Object *v, int *result)
 {
         Object *rodata = a->fr->af_rodata;
         ssize_t i;
-        enum result_t res;
-        res = array_indexof_strict(rodata, v, &i);
-        /* FIXME: See #89: bad enough user code could trigger this bug trap */
-        bug_on(res == RES_ERROR);
+        if (array_indexof_strict(rodata, v, &i) == RES_ERROR)
+                return RES_ERROR;
         if (i < 0) {
                 i = seqvar_size(rodata);
-                array_append(rodata, v);
+                if (array_append(rodata, v) == RES_ERROR)
+                        return RES_ERROR;
         }
-        return i;
+        *result = i;
+        return RES_OK;
 }
 
 #if DBUG_PROFILE_LOAD_TIME

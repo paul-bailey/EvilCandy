@@ -259,9 +259,12 @@ static int
 seek_rodata(struct assemble_t *a, struct as_frame_t *fr, Object *obj)
 {
         int ret;
+        enum result_t status;
         struct as_frame_t *frsav = a->fr;
         a->fr = fr;
-        ret = assemble_seek_rodata(a, obj);
+        status = assemble_seek_rodata(a, obj, &ret);
+        bug_on(status == RES_ERROR);
+        (void)status;
         VAR_DECR_REF(obj);
         a->fr = frsav;
         return ret;

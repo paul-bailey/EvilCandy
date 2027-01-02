@@ -1448,21 +1448,30 @@ assemble_classdef(struct assemble_t *a, struct token_t *name)
         unsigned char arg1;
         struct token_t *delegate = NULL;
 
-        if (as_lex(a) < 0)
-                return -1;
-        if (as_curtok_is_softkey(a, "by")) {
-                if (as_errlex(a, OC_IDENTIFIER) < 0)
+        for (;;) {
+                if (as_lex(a) < 0)
                         return -1;
-                delegate = a->oc;
-        } else {
-                as_unlex(a);
+                if (as_curtok_is_softkey(a, "by")) {
+                        if (delegate) {
+                                err_setstr(SyntaxError, "only one delegate permitted");
+                                return -1;
+                        }
+                        if (as_errlex(a, OC_IDENTIFIER) < 0)
+                                return -1;
+                        delegate = a->oc;
+                } else if (as_curtok_is_softkey(a, "as")) {
+                        if (name) {
+                                err_setstr(SyntaxError, "class may only have one name");
+                                return -1;
+                        }
+                        if (as_errlex(a, OC_IDENTIFIER) < 0)
+                                return -1;
+                        name = a->oc;
+                } else {
+                        as_unlex(a);
+                        break;
+                }
         }
-
-        /*
-         * TODO: Add "as" i.e. "clas() as NAME", so anonymous
-         * declarations can have the same debugging visibility as
-         * with named classes.
-         */
 
         if (as_errlex(a, OC_LPAR) < 0)
                 return -1;
@@ -2025,12 +2034,20 @@ binary_operator_stack_init(struct binary_operator_stack_t *sp,
 static int
 assemble_expr2_binary(struct assemble_t *a)
 {
-        /* TODO: Put this stack in @a so we don't have to free it every call */
+        /*
+         * TODO: Put this stack in @a so we don't have to free it every call.
+         * Requires dereferencing from stack_index every time, rather than sp,
+         * due to reentrance into this function from atomic parsing.
+         */
         struct binary_operator_stack_t *stack, *sp;
         size_t stack_index;
         size_t stack_size; /* in structs, not bytes */
 
-        stack_size = 16; /* very few expressions have more than this */
+        /*
+         * Technically we need stack_size=12 to never regrow, but that assumes
+         * I will never change the table of binary operators above.
+         */
+        stack_size = 16;
         stack = emalloc(stack_size * sizeof(*stack));
         stack_index = 0;
 
@@ -2145,12 +2162,6 @@ assemble_expr1_ternary(struct assemble_t *a)
  *        ... unary operators      assemble_expr3_unarypre()
  *         .. binary operators     assemble_expr2_binary()
  *          . ternary operators    assemble_expr1_ternary()
- *
- * In fact it recurses much deeper, however, since
- * 1. assemble_expr2_binary()'s helper recurses in on itself before
- *    descending into assemble_expr3_unarypre(), and
- * 2. assemble_expr5_atomic() could, and at the top level likely will,
- *    recurse into assemble_stmt() again.
  */
 static int
 assemble_expr(struct assemble_t *a, unsigned int flags)

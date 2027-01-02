@@ -96,25 +96,38 @@ to the anonymous-class declaration, but for one important difference:
 the named-class declaration also stores the name with the class, making
 named classes far more useful.  Named classes could be used with
 ``typeof()`` to determine, for example, whether an argument is a valid
-type.  Anonymous classes cannot:
+type.  Anonymous classes cannot, unless they use an additional ``as NAME``:
 
 .. code-block:: evc-console
 
     evc> class ClassA() {}
     evc> let ClassB = class() {};
+    evc> let ClassC = class as ClassC() {};
     evc> let a = ClassA();
     evc> let b = ClassB();
+    evc> let c = ClassC();
     evc> typeof(a);
     'ClassA'
     evc> typeof(b);
     '<anonymous>'
+    evc> typeof(c);
+    'ClassC'
+
+Using the ``as`` soft keyword is only allowed in the anonymous-declaration
+case.  It may not be used in the statement form, since it is redundant:
+
+.. code-block:: evc-console
+   :class: example-bad
+
+   evc> class X as X() {};
+   [EvilCandy] SyntaxError class may only have one name
+   evc> class as X() {};
+   [EvilCandy] SyntaxError expected '(' but got 'IDENTIFIER'
 
 Consider it bad programming practice to ever reassign a variable that was
 assigned a class, especially if it was done so using the named-class
 form.  EvilCandy currently permits it, but a future version might throw
 an exception.
-
-:TODO: This will matter less when I implement ``class as NAME() {}``
 
 ``instanceof``
 ~~~~~~~~~~~~~~
@@ -321,6 +334,8 @@ otherwise).  The syntax is::
   class MyClass by name () {}
   let x = MyClass();
 
+(Note: In the case of anonymous classes, "by name" and "as name" may go
+in either order.)
 So far this changes nothing.  But if ``x`` contains an attribute matching
 ``name``, then failing searches for an attribute in ``x`` will defer to
 ``x.name`` before giving up.  Suppose ``x`` wants to extend the built-in

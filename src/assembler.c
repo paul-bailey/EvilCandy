@@ -1956,80 +1956,100 @@ assemble_expr3_unarypre(struct assemble_t *a)
 }
 
 /* terminate array of these with .tok = -1 */
-struct token_to_opcode_t {
+struct binary_operator_t {
         int tok;
+        int precedence;
         int opcode;
+        int arg1;
 };
 
-struct operator_state_t {
-        const struct token_to_opcode_t *toktbl;
-        bool loop;
-        int opcode; /* >= zero means "toktbl->opcode is arg1" */
-};
+static const struct binary_operator_t *
+find_binary_operator(int tok)
+{
+        static const struct binary_operator_t operators[] = {
+                { OC_ORSTR,       1, INSTR_B_IF, IARG_COND_SAVEF | IARG_COND_COND },
+                { OC_ANDSTR,      2, INSTR_B_IF, IARG_COND_SAVEF },
+                { OC_OR,          3, INSTR_BINARY_OR, 0 },
+                { OC_XOR,         4, INSTR_BINARY_XOR, 0 },
+                { OC_AND,         5, INSTR_BINARY_AND, 0 },
+                { OC_EQEQ,        6, INSTR_CMP, IARG_EQ },
+                { OC_NEQ,         6, INSTR_CMP, IARG_NEQ },
+                { OC_EQ3,         6, INSTR_CMP, IARG_EQ3 },
+                { OC_NEQ3,        6, INSTR_CMP, IARG_NEQ3 },
+                { OC_HAS,         7, INSTR_CMP, IARG_HAS },
+                { OC_IN,          7, INSTR_CMP, IARG_IN },
+                { OC_LEQ,         7, INSTR_CMP, IARG_LEQ },
+                { OC_GEQ,         7, INSTR_CMP, IARG_GEQ },
+                { OC_LT,          7, INSTR_CMP, IARG_LT },
+                { OC_GT,          7, INSTR_CMP, IARG_GT },
+                { OC_INSTANCEOF,  7, INSTR_CMP, IARG_INSTANCEOF },
+                { OC_LSHIFT,      8, INSTR_LSHIFT, 0 },
+                { OC_RSHIFT,      8, INSTR_RSHIFT, 0 },
+                { OC_PLUS,        9, INSTR_ADD, 0 },
+                { OC_MINUS,       9, INSTR_SUB, 0 },
+                { OC_MUL,        10, INSTR_MUL, 0 },
+                { OC_DIV,        10, INSTR_DIV, 0 },
+                { OC_MOD,        10, INSTR_MOD, 0 },
+                { OC_POW,        11, INSTR_POW, 0 },
+                { .tok = -1 }
+        };
+        const struct binary_operator_t *op;
+
+        for (op = operators; op->tok >= 0; op++) {
+                if (op->tok == tok)
+                        return op;
+        }
+        return NULL;
+}
 
 /* Helper to assemble_expr2_binary - the recursive part */
 static int
-assemble_binary_operators_r(struct assemble_t *a,
-                            const struct operator_state_t *tbl)
+assemble_binary_operators_r(struct assemble_t *a, int min_precedence)
 {
-        if (tbl->toktbl == NULL) {
-                /* carry on to unarypre and atom */
-                return assemble_expr3_unarypre(a);
-        }
-
-        /*
-         * XXX: Policy: changing assemble_binary_operators' tables means
-         * making sure this is still OK every time.
-         */
-        bool logical = tbl->opcode < 0 &&
-                       (tbl->toktbl->opcode == INSTR_LOGICAL_AND ||
-                         tbl->toktbl->opcode == INSTR_LOGICAL_OR);
         int label = -1;
-        bool have_operator = 0;
+        int label_precedence = 0;
 
-        if (assemble_binary_operators_r(a, tbl + 1) < 0)
+        if (assemble_expr3_unarypre(a) < 0)
                 return -1;
 
-        do {
-                const struct token_to_opcode_t *t;
-                for (t = tbl->toktbl; t->tok >= 0; t++) {
-                        if (a->oc->t == t->tok)
-                                break;
-                }
-                if (t->tok < 0)
+        for (;;) {
+                const struct binary_operator_t *op;
+                bool logical;
+
+                op = find_binary_operator(a->oc->t);
+                if (op == NULL || op->precedence < min_precedence)
                         break;
 
-                if (!have_operator && logical)
-                        label = as_next_label(a);
-                have_operator = true;
+                /* Finish a logical chain before handling a weaker operator. */
+                if (label >= 0 && op->precedence != label_precedence) {
+                        if (as_set_label(a, label) < 0)
+                                return -1;
+                        label = -1;
+                }
 
+                logical = op->opcode == INSTR_B_IF;
                 if (logical) {
-                        int cond = IARG_COND_SAVEF;
-                        if (t->opcode != INSTR_LOGICAL_AND)
-                                cond |= IARG_COND_COND;
-                        add_instr(a, INSTR_B_IF, cond, label);
+                        /* All branches in the same logical chain share a label. */
+                        if (label < 0) {
+                                label = as_next_label(a);
+                                label_precedence = op->precedence;
+                        }
                         bug_on(label < 0);
+                        add_instr(a, INSTR_B_IF, op->arg1, label);
                 }
 
                 if (as_lex(a) < 0)
                         return -1;
-                if (assemble_binary_operators_r(a, tbl + 1) < 0)
+                /* All binary operators, including **, are left-associative. */
+                if (assemble_binary_operators_r(a, op->precedence + 1) < 0)
                         return -1;
 
-                if (!logical) {
-                        if (tbl->opcode < 0)
-                                add_instr(a, t->opcode, 0, 0);
-                        else
-                                add_instr(a, tbl->opcode, t->opcode, 0);
-                }
-
-        } while (tbl->loop);
-
-        if (logical && have_operator) {
-                if (as_set_label(a, label) < 0)
-                        return -1;
-                bug_on(label < 0);
+                if (!logical)
+                        add_instr(a, op->opcode, op->arg1, 0);
         }
+
+        if (label >= 0 && as_set_label(a, label) < 0)
+                return -1;
         return 0;
 }
 
@@ -2037,79 +2057,7 @@ assemble_binary_operators_r(struct assemble_t *a,
 static int
 assemble_expr2_binary(struct assemble_t *a)
 {
-        /* FIXME: See #90.  This level of stack burden is unnecessary */
-        static const struct token_to_opcode_t POW_TOK2OP[] = {
-                { .tok = OC_POW,    .opcode = INSTR_POW },
-                { .tok = -1 }
-        };
-        static const struct token_to_opcode_t MULDIVMOD_TOK2OP[] = {
-                { .tok = OC_MUL,    .opcode = INSTR_MUL },
-                { .tok = OC_DIV,    .opcode = INSTR_DIV },
-                { .tok = OC_MOD,    .opcode = INSTR_MOD },
-                { .tok = -1 }
-        };
-        static const struct token_to_opcode_t ADDSUB_TOK2OP[] = {
-                { .tok = OC_PLUS,   .opcode = INSTR_ADD },
-                { .tok = OC_MINUS,  .opcode = INSTR_SUB },
-                { .tok = -1 }
-        };
-        static const struct token_to_opcode_t SHIFT_TOK2OP[] = {
-                { .tok = OC_LSHIFT, .opcode = INSTR_LSHIFT },
-                { .tok = OC_RSHIFT, .opcode = INSTR_RSHIFT },
-                { .tok = -1 }
-        };
-        static const struct token_to_opcode_t CMP1_TOK2OP[] = {
-                { .tok = OC_HAS,    .opcode = IARG_HAS },
-                { .tok = OC_IN,     .opcode = IARG_IN },
-                { .tok = OC_LEQ,    .opcode = IARG_LEQ },
-                { .tok = OC_GEQ,    .opcode = IARG_GEQ },
-                { .tok = OC_LT,     .opcode = IARG_LT },
-                { .tok = OC_GT,     .opcode = IARG_GT },
-                { .tok = OC_INSTANCEOF, .opcode = IARG_INSTANCEOF },
-                { .tok = -1 }
-        };
-        static const struct token_to_opcode_t CMP2_TOK2OP[] = {
-                { .tok = OC_EQEQ,   .opcode = IARG_EQ },
-                { .tok = OC_NEQ,    .opcode = IARG_NEQ },
-                { .tok = OC_EQ3,    .opcode = IARG_EQ3 },
-                { .tok = OC_NEQ3,   .opcode = IARG_NEQ3 },
-                { .tok = -1 }
-        };
-        static const struct token_to_opcode_t BIT_AND_TOK2OP[] = {
-                { .tok = OC_AND,    .opcode = INSTR_BINARY_AND },
-                { .tok = -1 }
-        };
-        static const struct token_to_opcode_t BIT_XOR_TOK2OP[] = {
-                { .tok = OC_XOR,    .opcode = INSTR_BINARY_XOR },
-                { .tok = -1 }
-        };
-        static const struct token_to_opcode_t BIT_OR_TOK2OP[] = {
-                { .tok = OC_OR,     .opcode = INSTR_BINARY_OR },
-                { .tok = -1 }
-        };
-        static const struct token_to_opcode_t LOG_AND_TOK2OP[] = {
-                { .tok = OC_ANDSTR, .opcode = INSTR_LOGICAL_AND, },
-                { .tok = -1 }
-        };
-        static const struct token_to_opcode_t LOG_OR_TOK2OP[] = {
-                { .tok = OC_ORSTR,  .opcode = INSTR_LOGICAL_OR, },
-                { .tok = -1 }
-        };
-        static const struct operator_state_t BINARY_OPERATORS[] = {
-                { LOG_OR_TOK2OP,    true,  -1 },
-                { LOG_AND_TOK2OP,   true,  -1 },
-                { BIT_OR_TOK2OP,    true,  -1 },
-                { BIT_XOR_TOK2OP,   true,  -1 },
-                { BIT_AND_TOK2OP,   true,  -1 },
-                { CMP2_TOK2OP,      true,  INSTR_CMP },
-                { CMP1_TOK2OP,      true,  INSTR_CMP },
-                { SHIFT_TOK2OP,     true,  -1 },
-                { ADDSUB_TOK2OP,    true,  -1 },
-                { MULDIVMOD_TOK2OP, true,  -1 },
-                { POW_TOK2OP,       true,  -1 },
-                { NULL, 0, 0 },
-        };
-        return assemble_binary_operators_r(a, BINARY_OPERATORS);
+        return assemble_binary_operators_r(a, 1);
 }
 
 static int

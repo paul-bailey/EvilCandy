@@ -2002,62 +2002,98 @@ find_binary_operator(int tok)
         return NULL;
 }
 
-/* Helper to assemble_expr2_binary - the recursive part */
-static int
-assemble_binary_operators_r(struct assemble_t *a, int min_precedence)
+struct binary_operator_stack_t {
+        int min_precedence;
+        int label;
+        int label_precedence;
+        bool logical;
+        const struct binary_operator_t *op;
+};
+
+/* Use NULL for first @old */
+static void
+binary_operator_stack_init(struct binary_operator_stack_t *sp,
+                           const struct binary_operator_stack_t *old)
 {
-        int label = -1;
-        int label_precedence = 0;
-
-        if (assemble_expr3_unarypre(a) < 0)
-                return -1;
-
-        for (;;) {
-                const struct binary_operator_t *op;
-                bool logical;
-
-                op = find_binary_operator(a->oc->t);
-                if (op == NULL || op->precedence < min_precedence)
-                        break;
-
-                /* Finish a logical chain before handling a weaker operator. */
-                if (label >= 0 && op->precedence != label_precedence) {
-                        if (as_set_label(a, label) < 0)
-                                return -1;
-                        label = -1;
-                }
-
-                logical = op->opcode == INSTR_B_IF;
-                if (logical) {
-                        /* All branches in the same logical chain share a label. */
-                        if (label < 0) {
-                                label = as_next_label(a);
-                                label_precedence = op->precedence;
-                        }
-                        bug_on(label < 0);
-                        add_instr(a, INSTR_B_IF, op->arg1, label);
-                }
-
-                if (as_lex(a) < 0)
-                        return -1;
-                /* All binary operators, including **, are left-associative. */
-                if (assemble_binary_operators_r(a, op->precedence + 1) < 0)
-                        return -1;
-
-                if (!logical)
-                        add_instr(a, op->opcode, op->arg1, 0);
-        }
-
-        if (label >= 0 && as_set_label(a, label) < 0)
-                return -1;
-        return 0;
+        sp->min_precedence = old ? old->op->precedence + 1 : 1;
+        sp->label = -1;
+        sp->label_precedence = 0;
+        sp->logical = false;
+        sp->op = NULL;
 }
 
-/* Parse and compile operators with left- and right-side operands */
 static int
 assemble_expr2_binary(struct assemble_t *a)
 {
-        return assemble_binary_operators_r(a, 1);
+        /* TODO: Put this stack in @a so we don't have to free it every call */
+        struct binary_operator_stack_t *stack, *sp;
+        size_t stack_index;
+        size_t stack_size; /* in structs, not bytes */
+
+        stack_size = 16; /* very few expressions have more than this */
+        stack = emalloc(stack_size * sizeof(*stack));
+        stack_index = 0;
+
+        sp = &stack[stack_index];
+        binary_operator_stack_init(sp, NULL);
+
+        if (assemble_expr3_unarypre(a) < 0)
+                goto err;
+
+        for (;;) {
+                sp->op = find_binary_operator(a->oc->t);
+                if (sp->op == NULL || sp->op->precedence < sp->min_precedence) {
+                        if (sp->label >= 0 && as_set_label(a, sp->label) < 0)
+                                goto err;
+
+                        if (stack_index > 0) {
+                                /* Continue with previous iteration */
+                                stack_index--;
+                                sp = &stack[stack_index];
+                                if (!sp->logical)
+                                        add_instr(a, sp->op->opcode, sp->op->arg1, 0);
+                                continue;
+                        }
+                        efree(stack);
+                        return 0;
+                }
+
+                /* Finish a logical chain before handling a weaker operator. */
+                if (sp->label >= 0 && sp->op->precedence != sp->label_precedence) {
+                        if (as_set_label(a, sp->label) < 0)
+                                goto err;
+                        sp->label = -1;
+                }
+
+                sp->logical = sp->op->opcode == INSTR_B_IF;
+                if (sp->logical) {
+                        /* All branches in the same logical chain share a label. */
+                        if (sp->label < 0) {
+                                sp->label = as_next_label(a);
+                                sp->label_precedence = sp->op->precedence;
+                        }
+                        bug_on(sp->label < 0);
+                        add_instr(a, INSTR_B_IF, sp->op->arg1, sp->label);
+                }
+
+                if (as_lex(a) < 0)
+                        goto err;
+
+                /* Start next iteration. First ensure stack availability */
+                if (stack_index + 1 >= stack_size) {
+                        stack_size += stack_size / 2;
+                        stack = erealloc(stack, stack_size * sizeof(*stack));
+                }
+                stack_index++;
+                sp = &stack[stack_index];
+                binary_operator_stack_init(sp, sp - 1);
+                if (assemble_expr3_unarypre(a) < 0)
+                        goto err;
+        }
+
+err:
+        efree(stack);
+        return -1;
 }
 
 static int
